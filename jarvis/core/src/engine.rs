@@ -2062,9 +2062,9 @@ impl Engine {
             ) {
                 let _ = self.alice_wake.set(a);
             }
-        } else {
+        } else if !crate::audio::capsule() {
             log::info!("активация: штатная модель «Алиса» не найдена на прошивке");
-        }
+        } // VK Капсула: штатных моделей Яндекса в прошивке нет — это норма, не шумим.
         let yandex_models = crate::cmdspot::activation_model_dirs_for("yandex");
         if !yandex_models.is_empty() {
             let w = Arc::downgrade(self);
@@ -2084,9 +2084,9 @@ impl Engine {
             ) {
                 let _ = self.yandex_wake.set(y);
             }
-        } else {
+        } else if !crate::audio::capsule() {
             log::info!("активация: штатная модель «Яндекс» не найдена на прошивке");
-        }
+        } // VK Капсула: штатных моделей Яндекса в прошивке нет — это норма, не шумим.
         let vad_model = std::path::PathBuf::from(HUMAN_VAD_MODEL);
         if crate::cmdspot::model_ready(&vad_model) {
             let w = Arc::downgrade(self);

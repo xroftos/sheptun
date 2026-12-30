@@ -8,6 +8,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+: "${VERSION:=0.11.9-capsule.1}" "${REPO:=xroftos/VkJarvice}" "${ZIG:=zig}"
+
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
 
 # ---------- preflight: падаем с понятным сообщением, а не молча ----------
@@ -25,7 +27,6 @@ rustup target list --installed 2>/dev/null | grep -q '^aarch64-unknown-linux-mus
 test -f "$PWD/build/ui/panel/index.html" || \
     miss "UI не собран: npm ci && npm run build:panel"
 
-: "${VERSION:=0.11.9-capsule.1}" "${REPO:=xroftos/VkJarvice}" "${ZIG:=zig}"
 export JARVIS_VERSION="$VERSION" JARVIS_REPO="$REPO"
 ZIG=$(command -v "$ZIG")
 export ZIG

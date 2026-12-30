@@ -600,6 +600,12 @@ impl CmdSpotter {
     pub fn new(data: &Path, on_hit: OnHit) -> Option<CmdSpotter> {
         let path = data.join("spotcmd");
         #[cfg(target_os = "linux")]
+        if crate::audio::capsule() {
+            // VK Капсула: в прошивке нет библиотек распознавателя Станции (libyandex_*),
+            // поэтому команды и штатные модели недоступны; слово активации ведёт наш kws-движок.
+            return None;
+        }
+        #[cfg(target_os = "linux")]
         if let Err(reason) = prepare_spotcmd(&path) {
             log::info!("команды: распознаватель недоступен: {reason}");
             return None;
@@ -624,6 +630,12 @@ impl CmdSpotter {
         label: &'static str,
         on_hit: OnHit,
     ) -> Option<CmdSpotter> {
+        #[cfg(target_os = "linux")]
+        if crate::audio::capsule() {
+            // VK Капсула: штатные модели Яндекса живут в прошивке Станций, у нас их нет
+            // и распознаватель spotcmd там же — молча пропускаем (kws-движок работает сам).
+            return None;
+        }
         let models: Vec<PathBuf> = models.into_iter().filter(|m| model_ready(m)).collect();
         if models.is_empty() {
             return None;
