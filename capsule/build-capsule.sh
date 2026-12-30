@@ -3,7 +3,7 @@
 # Требуется: rustup (stable + aarch64-unknown-linux-musl), zig 0.15.x, node/npm, cmake, ninja, zip.
 # Панель должна быть собрана:  npm ci && npm run build:panel
 #
-# Если собирать не хочется — готовый бинарник лежит в Releases,
+# Если собирать не хочется — готовый бинарник лежит в Releases (TAG:=v0.1.1-capsule.2),
 # а capsule/install-to-capsule.sh скачает его сам.
 set -eu
 cd "$(dirname "$0")/.."
