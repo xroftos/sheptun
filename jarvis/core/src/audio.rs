@@ -150,6 +150,11 @@ impl Mic {
             return String::new();
         }
         #[cfg(target_os = "linux")]
+        if capsule() {
+            return "микрофон капсулы: arecord (single_plugin) не доставляет звук — проверьте на колонке \
+                    «arecord -D single_plugin -d 2 /tmp/a.wav» и отчёт во вкладке «Логи»".into();
+        }
+        #[cfg(target_os = "linux")]
         {
             let no_mic = std::path::Path::new("/data/opt/jarvisd/no-mic").exists();
             let no_alice = !no_mic
@@ -248,6 +253,9 @@ impl Mic {
     #[cfg(unix)]
     fn serve(&self) -> std::io::Result<()> {
         use std::os::unix::{fs::PermissionsExt, net::UnixDatagram};
+        if capsule() {
+            return self.serve_capsule();
+        }
         if let Some(d) = self.path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -271,6 +279,55 @@ impl Mic {
     fn serve(&self) -> std::io::Result<()> {
         Err(std::io::Error::other("микрофон есть только на колонке"))
     }
+
+    /// Микрофон VK Капсулы: весь голосовой фронтенд стока (SAEC, битформер athena,
+    /// speex-преобработка) — ALSA-PCM `single_plugin` (16 кГц, моно, S16), и захват
+    /// делится dsnoop'ом со стоковой Марусей. Перехват vqe_tap/quasar не нужен:
+    /// сами читаем `arecord -D single_plugin` и раздаём кадры подписчикам.
+    #[cfg(unix)]
+    fn serve_capsule(&self) -> std::io::Result<()> {
+        use std::{io::Read, process::{Command, Stdio}};
+        const FRAME: usize = 320; // 10 мс @16 кГц — как присылал бы перехватчик станций
+        let arecord = if Path::new("/usr/bin/arecord").is_file() { "/usr/bin/arecord" } else { "arecord" };
+        let mut child = Command::new(arecord)
+            .args(["-q", "-D", "single_plugin", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut out = child.stdout.take().ok_or_else(|| std::io::Error::other("у arecord нет stdout"))?;
+        self.opens.fetch_add(1, Ordering::Relaxed);
+        log::info!("микрофон капсулы: arecord -D single_plugin (pid {})", child.id());
+        // Кадры режем сами: read может отдать произвольный кусок байтов (в т.ч. непарный хвост).
+        let mut pending: Vec<u8> = Vec::with_capacity(2 * FRAME);
+        let mut queue: Vec<i16> = Vec::with_capacity(FRAME);
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = out.read(&mut buf)?;
+            if n == 0 {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::other("arecord завершился"));
+            }
+            pending.extend_from_slice(&buf[..n]);
+            let pairs = pending.len() & !1;
+            queue.extend(pending[..pairs].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])));
+            pending.drain(..pairs);
+            while queue.len() >= FRAME {
+                self.publish(queue.drain(..FRAME).collect());
+            }
+        }
+    }
+}
+
+/// VK Капсула: микрофон берём сами из ALSA `single_plugin`, а не из сокета перехватчика.
+#[cfg(unix)]
+pub(crate) fn capsule() -> bool {
+    crate::hardware::station_model().id == "capsule"
+}
+
+#[cfg(not(unix))]
+pub(crate) fn capsule() -> bool {
+    false
 }
 
 /// Три канала для детекторов слова, как у штатной Алисы (их шлёт jarvis-vqe, а рядом с Алисой — vqe_tap):

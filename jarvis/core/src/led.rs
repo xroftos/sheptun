@@ -128,6 +128,11 @@ fn color_idx(name: &str) -> usize {
     }
 }
 
+/// VK Капсула: светодиоды в sysfs без цвета в имени (просто led1..led39).
+fn capsule_leds() -> bool {
+    crate::hardware::station_model().id == "capsule"
+}
+
 const VOLUME_FRAME_INTERVAL: Duration = Duration::from_millis(20);
 /// Яркость цифр часов на дисплее Миди в процентах кадра (≈ gamma_brightness(0.6)).
 const CLOCK_PCT: u8 = 33;
@@ -2880,6 +2885,29 @@ impl Leds {
         entries.sort();
         for e in entries {
             let name = e.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if capsule_leds() {
+                // VK Капсула: led1..36 — кольцо IS31FL3236, led37..39 — AW2013 (индикатор, не трогаем).
+                // Цвета в именах нет: кольцо пока монохромное (RGB-раскладку каналов уточним на плате).
+                // Триггеры сток гасит сам (S59disable_led_animation.sh), яркость ведём напрямую.
+                if let Some(idx) = name.strip_prefix("led").and_then(|rest| rest.parse::<usize>().ok())
+                    && (1..=36).contains(&idx)
+                {
+                    let mut max = read_int(&e.join("max_brightness"));
+                    if max <= 0 {
+                        max = 255;
+                    }
+                    chans.push(Chan {
+                        path: e.join("brightness"),
+                        color: "white".into(),
+                        color_idx: 3,
+                        max,
+                        group: idx - 1,
+                        last: -1,
+                        trig: String::new(),
+                    });
+                }
+                continue;
+            }
             let Some(color) = ["red", "green", "blue", "white"].iter().rev().find(|c| name.contains(*c))
                 .or_else(|| (is_pro_light(&name) && name.contains("clock")).then_some(&"white"))
                 else { continue };

@@ -161,6 +161,9 @@ mic_on() {
     midi_clock_handover
     # профиль запуска Алисы с нашим vqe_tap.so; если не получилось — Джарвис работает без микрофона
     [ -f "$D/no-mic" ] && return 0
+    # VK Капсула: quasar/launch.json на плате нет — микрофон Джарвис берёт сам (arecord single_plugin),
+    # профиль подменять нечем и не нужно.
+    [ -f "$LAUNCH" ] || return 0
     mounted "$LAUNCH" && return 0
     core="$D/jarvisd"
     [ -x "$core" ] || core="$D/jarvisd.next-rust"

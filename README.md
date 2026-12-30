@@ -1,122 +1,62 @@
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/">
-    <img src="docs/readme/hero.png" alt="YaJarvis на Яндекс Станции. Главная панель с ассистентами, чатом, плеером и расписанием" width="100%">
-  </a>
-</p>
+# VkJarvice — Джарвис на VK Капсуле
 
-<p align="center">
-  <a href="https://github.com/newfpv/YaJarvis/releases/latest/download/JarvisSetup-windows-amd64.exe"><img src="docs/readme/btn-download.png" height="44" alt="Скачать JarvisSetup.exe"></a>&nbsp;&nbsp;
-  <a href="https://docs.neewfpv.com/yajarvis/"><img src="docs/readme/btn-wiki.png" height="44" alt="Открыть Вики"></a>&nbsp;&nbsp;
-  <a href="https://t.me/+xAN2r1SymYY5NTli"><img src="docs/readme/btn-tg-channel.png" height="44" alt="Telegram-канал"></a>&nbsp;&nbsp;
-  <a href="https://t.me/+G8Ob8LbysApmZDdi"><img src="docs/readme/btn-tg-chat.png" height="44" alt="Поддержка 24/7"></a>&nbsp;&nbsp;
-  <a href="https://www.donationalerts.com/r/newfpv"><img src="docs/readme/btn-donate.png" height="44" alt="Поддержать проект"></a>
-</p>
+Порт голосового ассистента [YaJarvis](https://github.com/newfpv/YaJarvis) на большую
+VK Капсулу первого поколения (Capsule-14/15, Rockchip RK3308, сток 44.90, ассистент
+«Маруся»). Форк с сохранением истории upstream; весь код ассистента — оригинальный
+YaJarvis (MIT), изменений в ядре — минимум (см. `docs/CAPSULE-PORTING.md`).
 
-<br>
+> Статус: **фаза 1 (bring-up)** — код порта готов, бинарник собран под aarch64-musl;
+> живая проверка диалога на колонке — по чек-листу `docs/PHASE1.md`.
+> Требуется root-доступ (userspace-джейлбрейк [capsula-jb](https://github.com/librecapsula/capsula-userspace-jailbreak))
+> и снятый полный бэкап флеша.
 
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/changelog/v0.11.1/">
-    <img src="docs/readme/whats-new.png" alt="Новое в YaJarvis 0.11.1: мультирум и стереопара, Zigbee в Миди без хаба, светомузыка и анимации на часах, перебивание Джарвиса во время ответа" width="100%">
-  </a>
-</p>
+## Как это работает
 
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/player/">
-    <img src="docs/readme/showcase.png" alt="Плеер с очередью и историей, колонки дома и редактор анимаций для часов Миди" width="100%">
-  </a>
-</p>
+Ключевое отличие от Яндекс Станций: на Капсуле весь голосовой фронтенд стока —
+AEC, битформер, AGC — это ALSA-PCM `single_plugin` (16 кГц/моно/S16), и захват
+делится через dsnoop. Поэтому VkJarvice читает микрофон своим `arecord` параллельно
+Марусе, без перехвата проприетарных библиотек. Вывод голоса — `aplay -D default`
+(softvol→dmix), музыка — через PulseAudio с штатным awsm-кроссовером. LED-кольцо —
+sysfs. Автозапуск — `S98jarvisd` в overlay `/data/overlay/upper` (механизм
+джейлбрейка). Web-панель — `http://<IP-капсулы>:8080`.
 
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/">
-    <img src="docs/readme/bento.png" alt="Живой разговор с перебиванием, старт без подписок, режим без Алисы, умный дом без облачных задержек, своё слово активации, точечный VPN и плагины" width="100%">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://t.me/+G8Ob8LbysApmZDdi">
-    <img src="docs/readme/reviews.png" alt="Отзывы пользователей YaJarvis из Telegram-чата" width="100%">
-  </a>
-</p>
-
-<br>
-
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/install/">
-    <img src="docs/readme/install.png" alt="Как установить YaJarvis: проверьте модель, запустите JarvisSetup, откройте панель" width="100%">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/newfpv/YaJarvis/releases/latest/download/JarvisSetup-windows-amd64.exe"><img src="docs/readme/btn-install-win.png" height="40" alt="JarvisSetup.exe (Windows)"></a>&nbsp;
-  <a href="https://github.com/newfpv/YaJarvis/releases/latest"><img src="docs/readme/btn-install-unix.png" height="40" alt="macOS / Linux"></a>&nbsp;
-  <a href="https://hackalice.me/"><img src="docs/readme/btn-install-root.png" height="40" alt="Получить root (hackalice.me)"></a>&nbsp;
-  <a href="https://docs.neewfpv.com/yajarvis/install/"><img src="docs/readme/btn-install-guide.png" height="40" alt="Быстрый старт"></a>
-</p>
-
-<details>
-<summary><sub>Установить одной командой (PowerShell / macOS / Linux)</sub></summary>
-
-```powershell
-# Windows (PowerShell)
-irm https://github.com/newfpv/YaJarvis/releases/latest/download/install.ps1 | iex
-```
+## Сборка
 
 ```sh
-# macOS и Linux
-curl -fsSL https://github.com/newfpv/YaJarvis/releases/latest/download/install.sh | sh
+# нужно: rustup (stable + aarch64-unknown-linux-musl), zig 0.15.x, node 24, cmake, ninja, zip
+npm ci && npm run build:panel          # веб-панель
+sh capsule/build-capsule.sh            # jarvisd + supervisor + модели → build/capsule/
 ```
 
-</details>
+## Установка на колонку
 
-<br>
+```sh
+sh capsule/install-to-capsule.sh       # через adb: /data/opt/jarvisd + S98 в overlay
+adb shell '/data/opt/jarvisd/jarvisd.sh start'   # первый запуск вручную
+adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
+```
 
-<p align="center">
-  <a id="stats"></a>
-  <img src="https://raw.githubusercontent.com/newfpv/YaJarvis/stats-data/stats.svg" alt="Счётчик установок YaJarvis: колонки по моделям и версиям" width="100%">
-</p>
+Дальше — `docs/PHASE1.md` (микрофон → слово активации → ответ → панель → автозапуск).
+Откат: `jarvisd.sh uninstall` или сброс к заводским.
 
-<details>
-<summary><sub>Как работает счётчик и как его отключить</sub></summary>
+## Документация
 
-<sub>При первом запуске и смене версии колонка один раз запрашивает пустой файл из служебного релиза <a href="https://github.com/newfpv/YaJarvis/releases/tag/stats">stats</a>, передавая только модель Станции и версию YaJarvis — без IP-адресов, ключей и идентификаторов. Отключается в панели в один клик: <strong>Настройки → Обновления → Счётчик установок</strong>.</sub>
+- `docs/PHASE1.md` — чек-лист живой проверки на колонке
+- `docs/CAPSULE-PORTING.md` — что изменено и почему, карта железа, риски
+- Wiki YaJarvis: <https://docs.neewfpv.com/yajarvis/> (настройка AI-провайдеров, панель)
+- Вики LibreCapsula: <https://librecapsula.github.io/> (джейлбрейк, железо капсулы)
 
-</details>
+## Правила безопасности (флеш капсулы)
 
-<br>
+- писать только в `/data`; раздел `security` не трогать никогда;
+- ext2 без журнала: `sync` перед каждой перезагрузкой, не выдёргивать питание;
+- держать полный бэкап (`capsula-jb backup`) до любых экспериментов;
+- откат любого вмешательства — сброс к заводским настройкам.
 
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/">
-    <img src="docs/readme/cta.png" alt="Всё остальное — на новой Вики: пошаговый старт, выбор ИИ, VPN, Home Assistant и SDK для плагинов" width="100%">
-  </a>
-</p>
+## Благодарности
 
-<p align="center">
-  <a href="https://docs.neewfpv.com/yajarvis/"><img src="docs/readme/btn-wiki.png" height="44" alt="Открыть Вики"></a>&nbsp;&nbsp;
-  <a href="https://t.me/+xAN2r1SymYY5NTli"><img src="docs/readme/btn-tg-channel.png" height="44" alt="Telegram-канал"></a>&nbsp;&nbsp;
-  <a href="https://t.me/+G8Ob8LbysApmZDdi"><img src="docs/readme/btn-tg-chat.png" height="44" alt="Поддержка 24/7"></a>&nbsp;&nbsp;
-  <a href="https://github.com/newfpv/YaJarvis/issues"><img src="docs/readme/btn-issues.png" height="44" alt="GitHub Issues"></a>&nbsp;&nbsp;
-  <a href="https://www.donationalerts.com/r/newfpv"><img src="docs/readme/btn-donate.png" height="44" alt="Поддержать проект"></a>
-</p>
+- [newfpv/YaJarvis](https://github.com/newfpv/YaJarvis) и его авторы — вся кодовая база
+  ассистента (см. `CREDITS.md`).
+- [LibreCapsula](https://github.com/librecapsula) — джейлбрейк и документация капсулы.
 
-<br>
-
----
-
-<p align="center">
-  <a href="https://github.com/i7d3v3l0p3r" title="i7d3v3l0p3r"><img src="https://github.com/i7d3v3l0p3r.png?size=64" width="28" alt="i7d3v3l0p3r"></a>&nbsp;
-  <a href="https://github.com/dimap" title="dimap"><img src="https://github.com/dimap.png?size=64" width="28" alt="dimap"></a>&nbsp;
-  <a href="https://github.com/Marker284" title="Marker284"><img src="https://github.com/Marker284.png?size=64" width="28" alt="Marker284"></a>&nbsp;
-  <a href="https://github.com/rison1337" title="rison1337"><img src="https://github.com/rison1337.png?size=64" width="28" alt="rison1337"></a>&nbsp;
-  <a href="https://github.com/amirilivice" title="amirilivice"><img src="https://github.com/amirilivice.png?size=64" width="28" alt="amirilivice"></a>&nbsp;
-  <a href="https://github.com/tangenx" title="tangenx"><img src="https://github.com/tangenx.png?size=64" width="28" alt="tangenx"></a>&nbsp;
-  <a href="https://github.com/Morvex885" title="Morvex885"><img src="https://github.com/Morvex885.png?size=64" width="28" alt="Morvex885"></a>&nbsp;
-  <a href="https://github.com/nyakokitsu" title="nyakokitsu"><img src="https://github.com/nyakokitsu.png?size=64" width="28" alt="nyakokitsu"></a>&nbsp;
-  <a href="https://github.com/dscripka" title="dscripka"><img src="https://github.com/dscripka.png?size=64" width="28" alt="dscripka"></a>
-</p>
-
-<p align="center">
-  <sub>
-    <a href="CREDITS.md">Авторы и благодарности</a> · <a href="https://www.donationalerts.com/r/newfpv">Поддержать проект</a> · <a href="THIRD_PARTY.md">THIRD_PARTY</a> · <a href="LICENSES">LICENSES</a> · <a href="LICENSE">MIT License</a> · <a href="AGENTS.md">AGENTS.md</a> · <a href="https://docs.neewfpv.com/llms.txt">llms.txt</a><br>
-    Независимый open-source проект сообщества · не является официальным продуктом Яндекса и AI-провайдеров
-  </sub>
-</p>
+Лицензия — MIT, как у upstream (`LICENSE`, `LICENSES/`).

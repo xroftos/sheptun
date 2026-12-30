@@ -25,6 +25,8 @@ const RULES: &[(&str, &str, &[&str])] = &[
     ("lite", "Яндекс Станция Лайт", &["station-micro", "station micro", "yandexmicro", "station lite", "станция лайт"]),
     ("mini1", "Яндекс Станция Мини", &["station-mini", "yandexmini", "station mini", "axg_s420_v03"]),
     ("jbl", "JBL Link", &["jbl", "mediatek,mt8167"]),
+    // VK Капсула (Capsule-14/15): общая плата rk3308-evb-dmic-pdm-v13, различаются только Wi-Fi-модулем.
+    ("capsule", "VK Капсула (RK3308)", &["rk3308-evb-dmic-pdm-v13", "rockchip,rk3308", "rk3308 evb"]),
 ];
 
 pub fn detect(compatible: &str, dtid: &str, product: &str, display: &str) -> Model {
@@ -42,6 +44,13 @@ pub fn detect(compatible: &str, dtid: &str, product: &str, display: &str) -> Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_capsule() {
+        // /proc/device-tree/compatible на Капсуле: два значения через NUL в одном файле.
+        assert_eq!(detect("rockchip,rk3308-evb-dmic-pdm-v13\0rockchip,rk3308", "", "", "").id, "capsule");
+        assert_eq!(detect("", "", "", "Rockchip RK3308 evb digital-pdm mic v13 board").id, "capsule");
+    }
 
     #[test]
     fn detects_models() {
