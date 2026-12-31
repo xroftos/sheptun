@@ -1226,6 +1226,22 @@ async fn run(f: Flags, store: settings::Store) {
     app.wifi_setup.spawn_boot_watchdog();
     maintenance::spawn(&app);
     watchdog::spawn(&app);
+    // Приветствие после включения колонки: ядро стартует в первые 10 минут жизни
+    // системы — здороваемся; рестарты ядра (обновление, отладка) молчат.
+    {
+        let engine = app.engine.clone();
+        let _ = std::thread::Builder::new().name("greet".into()).stack_size(512 * 1024).spawn(move || {
+            let uptime: f64 = std::fs::read_to_string("/proc/uptime")
+                .ok()
+                .and_then(|t| t.split_whitespace().next().and_then(|s| s.parse().ok()))
+                .unwrap_or(f64::MAX);
+            if uptime < 600.0 {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                log::info!("приветствие после включения (uptime {uptime:.0} с)");
+                engine.say_text("Джарвис на связи");
+            }
+        });
+    }
     #[cfg(target_os = "linux")]
     if matches!(hardware::station_model().id, "mini1" | "mini2") && buttons::mic_switch().is_none() {
         let device = app.clone();
