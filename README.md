@@ -66,8 +66,7 @@ curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.s
 
 Или из репозитория: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh capsule/install-to-capsule.sh`.
 
-Установщик открывает локальную веб-страницу с пошаговым мастером —
-ставить можно и из неё, и целиком через adb (`sh capsule/install-to-capsule.sh` без мастера).
+Скрипт ставит всё напрямую через adb: файлы, автозапуск, права — без веб-мастера.
 
 Логи: `adb shell 'tail -f /tmp/jarvisd/jarvisd.log'`.
 

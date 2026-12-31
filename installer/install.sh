@@ -1,38 +1,100 @@
 #!/bin/sh
-# Установка Шептуна на VK Капсулу — Linux и macOS:
-#   curl -fsSL https://github.com/__REPO__/releases/latest/download/install.sh | sh
-# Скачивает установщик под вашу систему и запускает его: откроется страница в браузере,
-# она покажет подключённые по ADB колонки и позволит ввести IP вручную.
+# Установка Шептуна (sheptun) на VK Капсулу — Linux/macOS, напрямую через adb.
+# Без веб-мастера: скачивает архив релиза, распаковывает и заливает на колонку.
+#   curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.sh | sh
+# Предусловия: джейлбрейк capsula-jb (root adb), adb по сети на колонке (порт 5555),
+# на компьютере — adb, curl, unzip.
 set -eu
-REPO="${JARVIS_REPO:-__REPO__}"
-case "$(uname -s)" in
-Linux) os=linux ;;
-Darwin) os=darwin ;;
-*) echo "Эта система не поддерживается: $(uname -s). На Windows: irm https://github.com/$REPO/releases/latest/download/install.ps1 | iex" >&2; exit 1 ;;
-esac
-case "$(uname -m)" in
-x86_64 | amd64) arch=amd64 ;;
-aarch64 | arm64) arch=arm64 ;;
-*) echo "Процессор не поддерживается: $(uname -m)" >&2; exit 1 ;;
-esac
-name="SheptunSetup-$os-$arch"
+
+REPO="${JARVIS_REPO:-xroftos/sheptun}"
+: "${TAG:=}"
 base="https://github.com/$REPO/releases/latest/download"
-dir="$(mktemp -d)"
-trap 'rm -rf "$dir"' EXIT INT TERM
-echo "Скачиваю установщик Шептуна ($os/$arch)…"
-if command -v curl >/dev/null 2>&1; then
-    curl -fL --progress-bar -o "$dir/$name" "$base/$name"
-    curl -fsSL -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
+zip="sheptun-capsule-arm64.zip"
+
+miss() { echo "ОШИБКА: $1" >&2; exit 1; }
+
+command -v adb >/dev/null 2>&1 || miss "нет adb (apt install adb / brew install android-platform-tools)"
+command -v curl >/dev/null 2>&1 || miss "нет curl"
+command -v unzip >/dev/null 2>&1 || miss "нет unzip (apt install unzip)"
+
+# ---------- колонка видна и отвечает? ----------
+state=$(adb get-state 2>/dev/null) || miss "adb не видит колонку.
+Подключись по сети:  adb connect <IP-капсулы>:5555
+(или USB-кабелем; adb devices должен показывать устройство в состоянии 'device')."
+[ "$state" = "device" ] || miss "adb в состоянии '$state'. Перезапусти: adb kill-server && adb devices"
+
+# ---------- скачиваем сборку ----------
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT INT TERM
+echo "Скачиваю сборку Шептуна из Releases ($REPO)…"
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+    # Приватный форк: анонимные ссылки не работают — качаем ассет через API.
+    command -v python3 >/dev/null 2>&1 || miss "нужен python3 для приватного репозитория"
+    rel=${TAG:-latest}
+    asset_id=$(curl -fsSL -H "Authorization: token $GITHUB_TOKEN" \
+        "https://api.github.com/repos/$REPO/releases/$rel" | \
+        python3 -c "import json,sys; d=json.load(sys.stdin); print(next(a['id'] for a in d['assets'] if a['name']=='$zip'))") \
+        || miss "не нашёл релиз $rel в $REPO"
+    curl -fsSL -H "Authorization: token $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
+        -o "$stage/$zip" "https://api.github.com/repos/$REPO/releases/assets/$asset_id" \
+        || miss "не скачался ассет $zip"
 else
-    wget -q --show-progress -O "$dir/$name" "$base/$name"
-    wget -q -O "$dir/SHA256SUMS" "$base/SHA256SUMS"
+    url=$base/$zip
+    [ -n "$TAG" ] && url="https://github.com/$REPO/releases/download/$TAG/$zip"
+    curl -fL --retry 3 -o "$stage/$zip" "$url" || \
+        miss "не скачался $url. Репозиторий приватный? Запусти с GITHUB_TOKEN=<токен>."
 fi
-want=$(awk -v asset="$name" 'NF == 2 && ($2 == asset || $2 == "*"asset) && $1 ~ /^[[:xdigit:]]+$/ && length($1) == 64 {print tolower($1)}' "$dir/SHA256SUMS")
-if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$dir/$name" | cut -d' ' -f1)"; else got="$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)"; fi
-if [ "$want" != "$got" ]; then
-    echo "Проверка SHA-256 установщика не прошла" >&2
-    exit 1
-fi
-chmod +x "$dir/$name"
-echo "Запускаю — откроется страница в браузере. Закройте это окно, когда установка закончится."
-"$dir/$name"
+unzip -q -o "$stage/$zip" -d "$stage/files"
+rm -f "$stage/$zip"
+test -f "$stage/files/jarvisd" || miss "в архиве нет jarvisd"
+
+D=/data/opt/jarvisd
+OVER=/data/overlay/upper
+
+# ---------- файлы ----------
+echo ">> ставлю файлы в $D …"
+adb shell "mkdir -p $D $OVER/etc/init.d"
+adb push "$stage/files/." "$D/"
+adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
+
+# ---------- автозапуск (хук в затенённом штатном S98selfcheck.sh) ----------
+# rcS перечисляет /etc/init.d/S??* один раз до pivot overlay — файла только
+# в upperdir там нет. Поэтому затеняем штатный скрипт копией из /rom с хуком.
+# Хук готовим локально и дописываем файлом: printf через adb shell теряет экранирование.
+echo ">> ставлю автозапуск (ждёт готовности Маруси + 2 мин) …"
+hook="$stage/S98selfcheck.hook"
+cat > "$hook" <<EOF
+
+# sheptun: автозапуск Джарвиса (хук в затенённом штатном скрипте).
+ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
+start_jarvis() {
+  [ -x $D/jarvisd.sh ] || return 0
+  i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
+  # Ещё 2 минуты: websocket Маруси появляется раньше, чем pulseaudio завершает
+  # инициализацию аудио; если взять микрофон раньше, его поток застревает и
+  # микрофон молчит до следующей перезагрузки.
+  sleep 120; $D/jarvisd.sh boot
+}
+case "\$1" in
+  start) start_jarvis & ;;
+  stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;
+esac
+EOF
+adb push "$hook" /data/local/tmp/S98hook >/dev/null
+adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+adb shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
+adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
+# ext2 без журнала: перед любой перезагрузкой — sync.
+adb shell 'sync'
+
+echo
+echo "Установлено:"
+echo "  файлы Джарвиса : $D"
+echo "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, работает с перезагрузкой)"
+echo
+echo "Первый запуск (ручной):"
+echo "  adb shell '$D/jarvisd.sh start'"
+echo "  adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
+echo
+echo "Откат/удаление: adb shell '$D/jarvisd.sh uninstall'"
