@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/sheptun-mascot.png" width="200" alt="Шептун — талисман">
+<img src="assets/top_logo.jpg" width="200" alt="Шапка Шептуна">
 
 # Шептун
 
