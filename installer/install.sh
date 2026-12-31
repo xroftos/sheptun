@@ -18,10 +18,68 @@ command -v curl >/dev/null 2>&1 || miss "нет curl"
 command -v unzip >/dev/null 2>&1 || miss "нет unzip (apt install unzip)"
 
 # ---------- колонка видна и отвечает? ----------
-state=$(adb get-state 2>/dev/null) || miss "adb не видит колонку.
+# adb get-state падает при нескольких устройствах. Перечисляем сами;
+# если устройств много — выбираем капсулу по маркеру /data/overlay/upper.
+pick_device() {
+    if [ -n "${ANDROID_SERIAL:-}" ]; then
+        ADB="adb -s $ANDROID_SERIAL"
+        return
+    fi
+    devs=$(adb devices 2>/dev/null | sed 1d | grep -w device | cut -f1) || devs=""
+    n=$(printf '%s' "$devs" | grep -c .)
+    if [ "$n" -eq 0 ]; then
+        miss "adb не видит колонку.
 Подключись по сети:  adb connect <IP-капсулы>:5555
 (или USB-кабелем; adb devices должен показывать устройство в состоянии 'device')."
-[ "$state" = "device" ] || miss "adb в состоянии '$state'. Перезапусти: adb kill-server && adb devices"
+    fi
+    if [ "$n" -eq 1 ]; then
+        ADB="adb -s $(printf '%s' "$devs" | head -1)"
+        return
+    fi
+    echo "adb видит несколько устройств — ищу капсулу…"
+    caps=""
+    for s in $devs; do
+        if adb -s "$s" shell 'test -d /data/overlay/upper' >/dev/null 2>&1; then
+            caps="$caps $s"
+        fi
+    done
+    ncap=$(printf '%s' "$caps" | grep -c .)
+    if [ "$ncap" -eq 1 ]; then
+        ADB="adb -s $(printf '%s' "$caps" | tr -d ' ')"
+        echo "Капсула найдена: $(printf '%s' "$caps" | tr -d ' ')"
+        return
+    fi
+    # Несколько капсул (или ни одной, но есть похожие устройства) — спросим.
+    # Ответ берём с /dev/tty: при `curl | sh` stdin занят самим скриптом.
+    list="$caps"
+    [ "$ncap" -eq 0 ] && list="$devs"
+    if [ ! -e /dev/tty ]; then
+        miss "adb видит несколько устройств:
+$list
+
+Укажи нужную: ANDROID_SERIAL=<ip>:5555 sh install.sh"
+    fi
+    echo
+    echo "Найдено несколько устройств:"
+    i=1
+    for s in $list; do
+        model=$(adb -s "$s" shell 'getprop ro.product.model' 2>/dev/null | tr -d '\r')
+        echo "  $i) $s ${model:+($model)}"
+        i=$((i+1))
+    done
+    printf 'Какое поставить? Введи номер [1-%s]: ' "$((i-1))"
+    read -r choice </dev/tty || choice=""
+    n_ok=$(printf '%s' "$choice" | grep -cE '^[0-9]+$')
+    if [ "$n_ok" -ne 1 ]; then
+        miss "не выбрано устройство. Укажи его и повтори: ANDROID_SERIAL=<ip>:5555 sh install.sh"
+    fi
+    picked=$(printf '%s\n' $list | sed -n "${choice}p")
+    [ -n "$picked" ] || miss "нет устройства с номером $choice"
+    ADB="adb -s $picked"
+    echo "Выбрано: $picked"
+}
+pick_device
+# ---------- далее везде "$ADB" вместо adb ----------
 
 # ---------- скачиваем сборку ----------
 stage="$(mktemp -d)"
@@ -53,9 +111,9 @@ OVER=/data/overlay/upper
 
 # ---------- файлы ----------
 echo ">> ставлю файлы в $D …"
-adb shell "mkdir -p $D $OVER/etc/init.d"
-adb push "$stage/files/." "$D/"
-adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
+"$ADB" shell "mkdir -p $D $OVER/etc/init.d"
+"$ADB" push "$stage/files/." "$D/"
+"$ADB" shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 
 # ---------- автозапуск (хук в затенённом штатном S98selfcheck.sh) ----------
 # rcS перечисляет /etc/init.d/S??* один раз до pivot overlay — файла только
@@ -80,13 +138,13 @@ case "\$1" in
   stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;
 esac
 EOF
-adb push "$hook" /data/local/tmp/S98hook >/dev/null
-adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
-adb shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
-adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
-adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
+"$ADB" push "$hook" /data/local/tmp/S98hook >/dev/null
+"$ADB" shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+"$ADB" shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
+"$ADB" shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+"$ADB" shell "rm -f $OVER/etc/init.d/S98jarvisd"
 # ext2 без журнала: перед любой перезагрузкой — sync.
-adb shell 'sync'
+"$ADB" shell sync
 
 echo
 echo "Установлено:"

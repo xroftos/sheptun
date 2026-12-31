@@ -17,10 +17,38 @@ if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
 }
 
 # ---------- колонка видна и отвечает? ----------
-$state = & adb get-state 2>$null
-if ($LASTEXITCODE -ne 0 -or $state -ne 'device') {
-    Fail "adb не видит колонку (состояние: '$state'). Подключитесь: adb connect <IP-капсулы>:5555 (или USB-кабелем)"
+$devs = @(& adb devices 2>$null | Select-Object -Skip 1 |
+    ForEach-Object { ($_ -split "`t")[0] } |
+    Where-Object { ($_ -split "`t").Count -ge 2 -and ($_ -split "`t")[1] -eq 'device' })
+if ($env:ANDROID_SERIAL) {
+    $ADB = @('adb', '-s', $env:ANDROID_SERIAL)
+} elseif ($devs.Count -eq 0) {
+    Fail "adb не видит колонку. Подключитесь: adb connect <IP-капсулы>:5555 (или USB-кабелем)"
+} elseif ($devs.Count -eq 1) {
+    $ADB = @('adb', '-s', $devs[0])
+} else {
+    # Несколько устройств: ищем капсулу по маркеру /data/overlay/upper, иначе спрашиваем.
+    $caps = @($devs | Where-Object { (& adb -s $_ shell 'test -d /data/overlay/upper' 2>$null); $LASTEXITCODE -eq 0 })
+    if ($caps.Count -eq 1) {
+        $ADB = @('adb', '-s', $caps[0])
+        Write-Host "Капсула найдена: $($caps[0])"
+    } else {
+        Write-Host 'Найдено несколько устройств:'
+        $list = if ($caps.Count -gt 0) { $caps } else { $devs }
+        for ($i = 0; $i -lt $list.Count; $i++) {
+            $model = (& adb -s $list[$i] shell 'getprop ro.product.model' 2>$null) -join ''
+            Write-Host ("  {0}) {1} {2}" -f ($i+1), $list[$i], $(if ($model) { "($model)" } else { '' }))
+        }
+        $choice = Read-Host "Какое поставить? Введи номер [1-$($list.Count)]"
+        $idx = 0; $ok = [int]::TryParse($choice, [ref]$idx)
+        if (-not $ok -or $idx -lt 1 -or $idx -gt $list.Count) {
+            Fail "не выбрано устройство. Укажите его и повторите: ANDROID_SERIAL=<ip>:5555"
+        }
+        $ADB = @('adb', '-s', $list[$idx-1])
+        Write-Host "Выбрано: $($list[$idx-1])"
+    }
 }
+# ---------- далее везде $ADB вместо adb ----------
 
 # ---------- скачиваем сборку ----------
 $dir = Join-Path $env:TEMP ('sheptun-install-' + [Guid]::NewGuid().ToString('N'))
@@ -37,11 +65,11 @@ $OVER = '/data/overlay/upper'
 
 # ---------- файлы ----------
 Write-Host ">> ставлю файлы в $D …"
-& adb shell "mkdir -p $D $OVER/etc/init.d"
+& $ADB shell "mkdir -p $D $OVER/etc/init.d"
 if ($LASTEXITCODE -ne 0) { Fail "не создались каталоги (root adb есть?)" }
-& adb push "$dir\files\." "$D/"
+& $ADB push "$dir\files\." "$D/"
 if ($LASTEXITCODE -ne 0) { Fail "не залились файлы" }
-& adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
+& $ADB shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 
 # ---------- автозапуск (хук в затенённом штатном S98selfcheck.sh) ----------
 Write-Host ">> ставлю автозапуск (ждёт готовности Маруси + 2 мин) …"
@@ -64,12 +92,12 @@ case "`$1" in
 esac
 "@
 [IO.File]::WriteAllText($hookLocal, $hook.Replace("`r`n", "`n"))
-& adb push $hookLocal /data/local/tmp/S98hook | Out-Null
-& adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
-& adb shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
-& adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
-& adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
-& adb shell 'sync'
+& $ADB push $hookLocal /data/local/tmp/S98hook | Out-Null
+& $ADB shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+& $ADB shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
+& $ADB shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+& $ADB shell "rm -f $OVER/etc/init.d/S98jarvisd"
+& $ADB shell 'sync'
 
 Write-Host ''
 Write-Host 'Установлено:'

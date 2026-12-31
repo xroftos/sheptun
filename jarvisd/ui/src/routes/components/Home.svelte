@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, icon, TELEGRAM_URL, toast } from "#helpers/core.js";
+  import { api, icon, toast } from "#helpers/core.js";
   import { askLeave, trackDraft } from "#helpers/drafts.js";
   import { COLS, MAX_H, clamp, resizeBox, shrinkNeighbours } from "#helpers/homeGrid.js";
   import {
@@ -46,25 +46,23 @@
     Math.abs(MOBILE_H_PX[h] - px) < Math.abs(MOBILE_H_PX[best] - px) ? h : best);
 
   const star = "yajarvis.star.dismissed";
-  const telegram = "yajarvis.telegram.dismissed";
   let invitation = $state("");
   function readInvitation() {
     try {
       if (!localStorage.getItem(star)) return "github";
-      if (!localStorage.getItem(telegram) && Date.now() - Number(localStorage.getItem(star+"_at")) >= 86400000) return "telegram";
     } catch {}
     return "";
   }
   function dismiss() {
     try {
       if (invitation === "github") localStorage.setItem(star+"_at",String(Date.now()));
-      localStorage.setItem(invitation === "github" ? star : telegram, "1");
+      localStorage.setItem(star, "1");
     } catch {}
     invitation = "";
   }
   onMount(() => {
     invitation = readInvitation();
-    const id = setInterval(() => { if (!invitation && readInvitation() === "telegram") invitation="telegram"; },60000);
+    const id = setInterval(() => { if (!invitation && readInvitation() === "github") invitation="github"; },60000);
     return () => clearInterval(id);
   });
 
@@ -737,9 +735,9 @@
 {:else if invitation}
   {@const github = invitation === "github"}
   <aside class="notice" id={invitation+"-support"}>
-    <b>{github ? "Нравится Шептун?" : "Telegram-канал Шептуна"}</b>
-    <a href={github ? "https://github.com/xroftos/sheptun" : TELEGRAM_URL} rel="noopener noreferrer" target="_blank">
-      {github ? "Поставить звезду на GitHub" : "Подписаться на новости"} {@html icon("ext")}
+    <b>Нравится Шептун?</b>
+    <a href="https://github.com/xroftos/sheptun" rel="noopener noreferrer" target="_blank">
+      Поставить звезду на GitHub {@html icon("ext")}
     </a>
     <button type="button" id={invitation+"-dismiss"} onclick={dismiss} aria-label="Больше не показывать">{@html icon("x")}</button>
   </aside>
@@ -747,7 +745,6 @@
 <footer class="project-links">
   <a href="https://github.com/xroftos/sheptun" target="_blank" rel="noopener noreferrer">Шептун на GitHub {@html icon("ext")}</a>
   <a href="https://pay.cloudtips.ru/p/3384ceee" target="_blank" rel="noopener noreferrer">Поддержать проект {@html icon("ext")}</a>
-  <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">Telegram {@html icon("ext")}</a>
 </footer>
 {/if}
 
