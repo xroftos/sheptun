@@ -75,7 +75,10 @@ ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
   i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
-  sleep 5; $D/jarvisd.sh boot
+  # Ещё 2 минуты: websocket Маруси появляется раньше, чем pulseaudio завершает
+  # инициализацию аудио; если взять микрофон раньше, его поток застревает и
+  # микрофон молчит (тихий сырой сигнал) до следующей перезагрузки.
+  sleep 120; $D/jarvisd.sh boot
 }
 case "\$1" in
   start) start_jarvis & ;;
