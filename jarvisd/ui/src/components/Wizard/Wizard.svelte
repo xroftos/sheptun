@@ -363,7 +363,7 @@
   let bridgeStatus = $derived.by(() => {
     if (!hw) return snap?.settings?.standalone_no_alice ? "Без Алисы (автономно)" : "AliceBridge";
     if (hw.no_alice) return "Без Алисы (автономный режим)";
-    return hw.alice_running === false ? "AliceBridge · Алиса остановлена" : "AliceBridge · штатная Алиса активна";
+    return hw.alice_running === false ? "AliceBridge · Маруся остановлена" : "AliceBridge · штатная Маруся активна";
   });
 
   let vpnSummary = $derived.by(() => {

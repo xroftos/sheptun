@@ -21,7 +21,7 @@
   let failed = $derived(Boolean(vpn.error) || ["setup_failed", "setup_timeout"].includes(health?.status));
   let title = $derived(vpn.set ? vpn.name || vpn.host || "VPN" : "Не задан");
   let detail = $derived.by(() => {
-    if (!vpn.set) return "Сейчас все сервисы подключаются напрямую. Алиса всегда подключается напрямую.";
+    if (!vpn.set) return "Сейчас все сервисы подключаются напрямую. Маруся всегда подключается напрямую.";
     const parts = [];
     if (wireguard) parts.push(vpn.handshake ? "Сервер подтвердил соединение · UDP" : "Ожидаем ответ сервера · UDP");
     else if (vpn.host) parts.push(`${vpn.host}:${vpn.port} · ${[vpn.network, vpn.security].filter(Boolean).join(" · ")}`);

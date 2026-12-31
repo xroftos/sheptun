@@ -106,7 +106,7 @@
     <div class="f">
       <label for="sale-alice">Сбросить Алису и Bluetooth</label>
       <SettingSelect id="sale-alice" label="Сбросить Алису и Bluetooth" value={resetAlice} disabled={busy} onchange={(v) => resetAlice = v} />
-      <small>Аккаунт Яндекса и сопряжения удалятся, Алиса запустится в режиме первичной настройки.</small>
+      <small>Аккаунт и сопряжения удалятся, Маруся запустится в режиме первичной настройки.</small>
     </div>
     <div class="f">
       <label for="sale-wifi">Стереть домашний Wi‑Fi</label>

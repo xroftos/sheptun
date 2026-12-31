@@ -76,7 +76,7 @@ export function profileWakeWords(profile) {
 export function wakeWordPhrase(wakeWord, state = S) {
   if (!wakeWord) return "";
   if (wakeWord === "jarvis") return "Джарвис";
-  if (wakeWord === "alice") return "Алиса";
+  if (wakeWord === "alice") return "Маруся";
   if (wakeWord === "yandex") return "Яндекс";
   if (wakeWord.startsWith("profile:")) {
     const id = wakeWord.slice("profile:".length);

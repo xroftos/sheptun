@@ -75,7 +75,7 @@
       { value: "jarvis", label: "Джарвис", tag: "", available: true, needStandalone: false },
       {
         value: "alice",
-        label: "Алиса",
+        label: "Маруся",
         tag: "",
         available: Boolean(standalone?.alice_wake_available),
         needStandalone: !standalone?.vqe_socket,
@@ -186,7 +186,7 @@
               {:else if !opt.available}
                 <span class={styles.wakeNote}>Модель не найдена на этой прошивке</span>
               {:else if opt.needStandalone}
-                <span class={styles.wakeNote}>Нужен «Режим без Алисы» в разделе «Алиса и Джарвис»</span>
+                <span class={styles.wakeNote}>Нужен «Режим без Маруси» в разделе «Маруся и Джарвис»</span>
               {:else if opt.value.startsWith("profile:") && !wakeTraining}
                 <span class={styles.wakeNote}>Включите плагин «Обучение слова», чтобы фраза работала</span>
               {/if}
@@ -200,7 +200,7 @@
         {/each}
       </div>
       {#if wakeOptions.some((opt) => opt.checked && opt.needStandalone)}
-        <small class="muted">Включите «Режим без Алисы» в разделе «Алиса и Джарвис» и перезагрузите станцию, чтобы слово запускало выбранного ассистента.</small>
+        <small class="muted">Включите «Режим без Маруси» в разделе «Маруся и Джарвис» и перезагрузите станцию, чтобы слово запускало выбранного ассистента.</small>
       {:else if wakeTraining}
         <small class="muted">Свои слова можно записать и обучить в разделе <a href="/plugins/training">Обучение слова</a>.</small>
       {:else}

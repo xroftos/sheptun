@@ -4,8 +4,8 @@
 import { matches } from "./preferences.js";
 
 export const settingsIndex = [
-  ["Режим без Алисы", "/speaker#alice", "отключить алису автономно"],
-  ["Локальные таймеры и будильники", "/speaker#alice", "без алисы"],
+  ["Режим без Маруси", "/speaker#alice", "отключить марусю автономно"],
+  ["Локальные таймеры и будильники", "/speaker#alice", "без маруси"],
   ["Офлайн-команды умного дома", "/speaker#alice", "без интернета"],
   ["Громкость музыки", "/speaker#audio", ""],
   ["Приглушать музыку Алисы при разговоре", "/speaker#audio", "тише дакинг"],
@@ -90,7 +90,7 @@ export const settingsIndex = [
 ];
 
 const sectionNames = {
-  "/speaker#alice": "Алиса и Джарвис", "/speaker#audio": "Звук", "/speaker#light": "Свет и часы", "/speaker#house": "Колонки дома",
+  "/speaker#alice": "Маруся и Джарвис", "/speaker#audio": "Звук", "/speaker#light": "Свет и часы", "/speaker#house": "Колонки дома",
   "/speaker#bluetooth": "Сеть", "/speaker#modes": "Режимы", "/speaker#wake": "Микрофоны", "/speaker#system": "Система",
   "/memory": "Память", "/connections": "Голос и ИИ", "/security": "Безопасность", "/security#updates": "Обновления",
   "/security#backup": "Резервная копия", "/home-assistant": "Умный дом", "@": "Ассистент",

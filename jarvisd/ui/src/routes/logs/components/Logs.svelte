@@ -1,7 +1,7 @@
 <script module>
   const sources = [
     ["jarvis", "Джарвис"],
-    ["alice", "Алиса"],
+    ["alice", "Маруся"],
     ["media", "Звук и музыка"],
   ];
   const preferences = { source: "jarvis", query: "", autoRefresh: true };
@@ -217,7 +217,7 @@
 <header class="ph ph-row">
   <div>
     <h1>Логи</h1>
-    <p class="sub">Что делали Джарвис и Алиса — последние 400 строк. Тексты разговоров пишутся только в журнал Джарвиса</p>
+    <p class="sub">Что делали Джарвис и Маруся — последние 400 строк. Тексты разговоров пишутся только в журнал Джарвиса</p>
   </div>
   <div class="actions">
     <SettingSelect label="Источник логов" value={source} options={sources} onchange={selectSource} />
@@ -244,7 +244,7 @@
       <strong>Диагностика оборудования · {finished ? "остановлена" : "идёт сбор"} · {samples.length}</strong>
       <small>До 10 минут, пока открыта вкладка. Только параметры оборудования и уровни сигнала, без речи и переписки. Скачайте до выхода из раздела.</small>
       {#if latest}
-        <small>{latest.model} · {latest.mic?.muted ? "Микрофон выключен" : latest.mic?.online ? "Сигнал есть" : "Нет сигнала"} · {latest.vqe?.fallback_raw ? "Резервный вход" : latest.vqe?.preset || (latest.alice_running ? "Алиса" : "VQE не отвечает")}</small>
+        <small>{latest.model} · {latest.mic?.muted ? "Микрофон выключен" : latest.mic?.online ? "Сигнал есть" : "Нет сигнала"} · {latest.vqe?.fallback_raw ? "Резервный вход" : latest.vqe?.preset || (latest.alice_running ? "Маруся" : "VQE не отвечает")}</small>
       {/if}
       {#if sampleError}<small class="err">{sampleError}</small>{/if}
       <div class="row">

@@ -22,8 +22,8 @@
 
   const languages = [["ru", "Русский"], ["en", "English"], ["uk", "Українська"], ["kk", "Қазақша"], ["", "Определять самому"]];
   const services = [
-    ["alice", "Алиса", "Команды умного дома Яндекса выполняет Алиса", () => true],
-    ["yandexmusic", "Яндекс Музыка", "Музыку включает Алиса. Выключено — YouTube", () => true],
+    ["alice", "Маруся", "Команды умного дома выполняет Маруся", () => true],
+    ["yandexmusic", "Яндекс Музыка", "Музыку включает Маруся. Выключено — YouTube", () => true],
     ["smartlife", "Smart Life", "Напрямую по домашней сети — быстрее всего", (state) => state.smartlife?.signed_in],
     ["xiaomi", "Xiaomi Home", "Через облако Xiaomi: пылесос, увлажнитель, лампы Mi Home", (state) => state.xiaomi?.signed_in],
     ["yandex", "Яндекс Умный дом", "Сам Джарвис через API Яндекса, без Алисы — нужен токен", (state) => !!state.keys?.yandex],
@@ -391,12 +391,12 @@
 {/snippet}
 
 {#snippet standaloneFields()}
-  {@render toggle("Режим без Алисы", "standalone_no_alice", !!settings.standalone_no_alice,
+  {@render toggle("Режим без Маруси", "standalone_no_alice", !!settings.standalone_no_alice,
     saveNoAlice,
     "Таймеры, громкость, Bluetooth и умный дом — у Джарвиса. Переключается сразу; если микрофоны или часы не подхватятся, перезагрузите колонку.")}
   {#if state.standalone?.reboot_required}
     <div class="f">
-      <label for="speaker-reboot">{settings.standalone_no_alice ? "Алиса ещё работает" : "Алиса ещё не вернулась"}</label>
+      <label for="speaker-reboot">{settings.standalone_no_alice ? "Маруся ещё работает" : "Маруся ещё не вернулась"}</label>
       <button id="speaker-reboot" type="button" class="btn" disabled={rebooting} onclick={rebootSpeaker}>
         {rebooting ? "Перезагружаю…" : "Перезагрузить"}
       </button>
@@ -404,7 +404,7 @@
     </div>
   {/if}
   {#if settings.standalone_no_alice && state.standalone?.alice_running === false && !state.speaker?.mic && !state.speaker?.muted}
-    <p class="muted">Алиса выключена. Микрофон пока не передаёт звук. Джарвис пробует восстановить захват. Подробности в разделе «Логи».</p>
+    <p class="muted">Маруся выключена. Микрофон пока не передаёт звук. Джарвис пробует восстановить захват. Подробности в разделе «Логи».</p>
   {:else if state.standalone?.vqe_fallback_raw}
     <p class="muted">Микрофон работает в резервном режиме без штатного VQE/шумоподавления — на громкой музыке распознавание может ухудшаться.</p>
   {/if}
@@ -412,7 +412,7 @@
   {#if !settings.standalone_no_alice}
   {@render toggle("Локальные таймеры и будильники", "native_timers", settings.native_timers !== false,
     (value) => saveToggle("native_timers", value, "Локальные таймеры и будильники включены", "Локальные таймеры и будильники выключены"),
-    "Таймеры, будильники и напоминания ведёт Джарвис, а не Алиса.")}
+    "Таймеры, будильники и напоминания ведёт Джарвис, а не Маруся.")}
   {/if}
   {#if state.standalone?.rnnt_available}
     {@render modeSwitch("offline_speech","Распознавать команды на колонке","Быстрые команды без интернета. Фразы для ответов — в разделе «Голос» ассистента.")}
@@ -505,7 +505,7 @@
 
   {@render toggle("Откликаться на слово активации", "wake_enabled", !!settings.wake_enabled,
     (value) => saveToggle("wake_enabled", value, "Джарвис снова слушает", "Джарвис больше не откликается на слово"),
-    "Выключите, если Джарвис нужен только по кнопке «Поговорить». Алиса работает в любом случае.")}
+    "Выключите, если Джарвис нужен только по кнопке «Поговорить». Маруся работает в любом случае.")}
   {@render toggle("Перебивать ответ словом активации", "wake_interrupt", settings.wake_interrupt !== false,
     (value) => saveToggle("wake_interrupt", value, "Слово активации перебивает ответ", "Слово активации не перебивает ответ"),
     "Отключите, если колонка обрывает свой ответ на первом слове. «Стоп» работает всегда.")}
@@ -541,8 +541,8 @@
       "Звук сразу, вместе с кольцом. Выключено — ждёт четверть секунды и не перебивает слитную фразу.")}
   {/if}
   {@render toggle("Озвучивать ошибки Алисой", "voice_error_alice", settings.voice_error_alice !== false,
-    (value) => saveToggle("voice_error_alice", value, "Алиса сообщит, если голосовой ИИ не ответит", "Голосовые уведомления об ошибках выключены"),
-    "Если голосовой движок недоступен, Алиса коротко назовёт причину. Ночью молчит.")}
+    (value) => saveToggle("voice_error_alice", value, "Маруся сообщит, если голосовой ИИ не ответит", "Голосовые уведомления об ошибках выключены"),
+    "Если голосовой движок недоступен, Маруся коротко назовёт причину. Ночью молчит.")}
   {@render toggle("Проверять имя перед ответом", "wake_check", !!settings.wake_check,
     (value) => saveToggle("wake_check", value, "Сначала проверяю имя, потом отвечаю", "Отклик сразу, как у Алисы"),
     "Меньше ложных срабатываний: если имя расслышано неуверенно, колонка молчит, пока не найдёт его в расшифровке. Для Gemini, OpenAI, Grok и ElevenLabs.")}
@@ -556,9 +556,9 @@
     </div>
   {/each}
   {#if !settings.standalone_no_alice}
-    {@render toggle("Лучше слышать имя рядом с Алисой", "alice_wake_channels", !!settings.alice_wake_channels,
-      (value) => saveToggle("alice_wake_channels", value, "Имя ищется в тех же каналах, что и у Алисы", "Имя ищется только в основном канале"),
-      "Колонка ищет имя ещё в двух каналах, по которым слушает сама Алиса. Издалека и при телевизоре находит чаще, но процессор занят сильнее. Если вы только что обновились, один раз перезапустите колонку.")}
+    {@render toggle("Лучше слышать имя рядом с Марусей", "alice_wake_channels", !!settings.alice_wake_channels,
+      (value) => saveToggle("alice_wake_channels", value, "Имя ищется в тех же каналах, что и у Маруси", "Имя ищется только в основном канале"),
+      "Колонка ищет имя ещё в двух каналах, по которым слушает сама Маруся. Издалека и при телевизоре находит чаще, но процессор занят сильнее. Если вы только что обновились, один раз перезапустите колонку.")}
   {/if}
   {@render toggle("Сильнее убирать своё эхо", "echo_raw_mic", !!settings.echo_raw_mic,
     (value) => saveToggle("echo_raw_mic", value, "Эхо убирается по сырому микрофону", "Микрофон снова идёт через шумодав прошивки"),
@@ -653,7 +653,7 @@
     <select id="music-source" value={settings.standalone_no_alice && settings.music_source === "alice" ? "" : (settings.music_source || "")} disabled={pending.has("music_source")}
       onchange={e=>{const v=e.currentTarget.value; void save("music_source",()=>({music_source:v}),"Источник музыки сохранён").then(()=>musicData())}}>
       <option value="">Автоматически</option>
-      {#if !settings.standalone_no_alice}<option value="alice">Алиса (Яндекс Музыка)</option>{/if}
+      {#if !settings.standalone_no_alice}<option value="alice">Маруся (VK Музыка)</option>{/if}
       {#each state.music_providers as p (p.id)}<option value={p.id}>{p.name}{p.ready ? "" : " (не подключено)"}</option>{/each}
     </select>
   </div>

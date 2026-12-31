@@ -1,7 +1,7 @@
 <script module>
   const styleOptions = [
     ["builtin", "Джарвис"],
-    ["native", "Алиса"],
+    ["native", "Маруся"],
   ];
   // На кольце остались «Капли»; цвет капель — по обложке, свой или радуга RGB по кругу.
   const musicModes = [
@@ -234,15 +234,15 @@
   {#if available}
     {#if withAlice && !station2}
       <section class="sec">
-        <div class="sec-h"><h2>Алиса</h2></div>
+        <div class="sec-h"><h2>Маруся</h2></div>
         <div class="sec-b">
           <div class="f">
             <label for="led-alice-animations">Стандартные анимации</label>
             <SettingSelect id="led-alice-animations" label="Стандартные анимации" value={aliceAnimations} disabled={!!saving}
               onchange={(next) => toggle(next, "alice_animations", (v) => aliceAnimations = v)} />
             <small>
-              {#if aliceAnimations}Кольцо под свою музыку, громкость и смену трека показывает Алиса. Джарвис показывает разговор, таймеры, будильники, музыку из плагинов{#if supportsDisplay}, а на экране ещё часы и эквалайзер{/if}.
-              {:else}Джарвис рисует всё сам. Пока играет музыка Алисы, его подсветка может накладываться на её анимацию.{/if}
+              {#if aliceAnimations}Кольцо под свою музыку, громкость и смену трека показывает Маруся. Джарвис показывает разговор, таймеры, будильники, музыку из плагинов{#if supportsDisplay}, а на экране ещё часы и эквалайзер{/if}.
+              {:else}Джарвис рисует всё сам. Пока играет музыка Маруси, его подсветка может накладываться на её анимацию.{/if}
             </small>
           </div>
         </div>
