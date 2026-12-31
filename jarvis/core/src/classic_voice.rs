@@ -880,66 +880,20 @@ impl Classic {
                         let mut frames_sent = 0usize;
                         let mut chunker = crate::tts_stream::SentenceChunker::default();
                         let mut first = true;
-                        let mut saw_first_delta = false;
                         loop {
-                            let mut closed = false;
-                            loop {
-                                match delta_rx.try_recv() {
-                                    Ok(d) => {
-                                        if !saw_first_delta {
-                                            saw_first_delta = true;
-                                            crate::lat::mark("LLM: первый токен");
-                                        }
-                                        chunker.push(&d);
-                                    }
-                                    Err(mpsc::error::TryRecvError::Empty) => break,
-                                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                                        closed = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if self.silenced(generation) {
+                            let parts = chunker.next_batch(&mut delta_rx).await;
+                            if parts.is_empty() || self.silenced(generation) {
                                 return Ok(());
                             }
-                            if closed {
-                                for seg in chunker.finish() {
-                                    streamed_any.store(true, Ordering::SeqCst);
-                                    if !self.speak_stream_part(context, &seg, generation, &mut sounding, &mut frames_sent, first).await.map_err(StreamTurnErr::Tts)? {
-                                        return Ok(());
-                                    }
-                                    first = false;
-                                }
-                                return Ok(());
-                            }
-                            if let Some(seg) = chunker.take_ready() {
+                            for seg in parts {
                                 streamed_any.store(true, Ordering::SeqCst);
                                 if !self.speak_stream_part(context, &seg, generation, &mut sounding, &mut frames_sent, first).await.map_err(StreamTurnErr::Tts)? {
                                     return Ok(());
                                 }
                                 first = false;
-                                continue;
-                            }
-                            match delta_rx.recv().await {
-                                Some(d) => {
-                                    if !saw_first_delta {
-                                        saw_first_delta = true;
-                                        crate::lat::mark("LLM: первый токен");
-                                    }
-                                    chunker.push(&d);
-                                }
-                                None => {
-                                    for seg in chunker.finish() {
-                                        streamed_any.store(true, Ordering::SeqCst);
-                                        if !self.speak_stream_part(context, &seg, generation, &mut sounding, &mut frames_sent, first).await.map_err(StreamTurnErr::Tts)? {
-                                            return Ok(());
-                                        }
-                                        first = false;
-                                    }
-                                    return Ok(());
-                                }
                             }
                         }
+
                     };
 
                     let reply = match tokio::try_join!(llm_fut, tts_fut) {
