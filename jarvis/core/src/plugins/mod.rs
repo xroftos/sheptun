@@ -763,7 +763,9 @@ impl Manifest {
     }
 
     pub fn needs_newer_core(&self) -> bool {
-        let v = crate::version();
+        // Сверяем с версией кодовой базы (0.11.x), а не с номером релиза Шептуна:
+        // у плагинов min_core унаследован от линии YaJarvis.
+        let v = crate::code_version();
         !self.min_core.is_empty() && v != "dev" && newer(&self.min_core, v)
     }
 }

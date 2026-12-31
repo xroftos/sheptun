@@ -119,6 +119,14 @@ pub fn version() -> &'static str {
     option_env!("JARVIS_VERSION").unwrap_or("dev")
 }
 
+/// Версия кодовой базы — линия YaJarvis 0.11.x. Её плагины сверяют в «min_core»
+/// («заработает после обновления Джарвиса до 0.11.3»). Отображаемый номер релиза
+/// Шептуна (0.2.x) с совместимостью плагинов не связан: 0.2.1 новее 0.11.3
+/// по дате, но по семвер-числам «меньше». Прячем сравнение сюда.
+pub fn code_version() -> &'static str {
+    option_env!("JARVIS_CODE_VERSION").unwrap_or("0.11.9")
+}
+
 /// Флаги как у Go-версии: -data, -mic, -listen (jarvisd.sh запускает с ними).
 struct Flags {
     data: PathBuf,

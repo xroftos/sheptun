@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn official_plugins_come_from_their_own_repositories() {
         let items = official_items(&json!({"plugins":[{"id":"weather","kind":"lua","name":"Погода","version":"1.2.0"}]})).unwrap();
-        assert_eq!(items[0]["source"], "newfpv/yajarvis-plugin-weather");
+        assert_eq!(items[0]["source"], "xroftos/yajarvis-plugin-weather");
         assert_eq!(items[0]["repo"], crate::PLUGINS_REPO);
         assert!(valid_repo(items[0]["source"].as_str().unwrap()));
         assert_eq!(items[0]["author"], "YaJarvis");
@@ -513,13 +513,13 @@ mod tests {
         ]}))
         .unwrap();
         apply_repo_stats(&mut items, &json!({"items":[
-            {"full_name":"newfpv/yajarvis-plugin-weather","stargazers_count":7,"pushed_at":"2026-12-14T10:00:00Z",
-             "html_url":"https://github.com/newfpv/yajarvis-plugin-weather"},
+            {"full_name":"xroftos/yajarvis-plugin-weather","stargazers_count":7,"pushed_at":"2026-12-14T10:00:00Z",
+             "html_url":"https://github.com/xroftos/yajarvis-plugin-weather"},
             {"full_name":"someone/yajarvis-plugin-dice-fork","stargazers_count":99,"pushed_at":"2026-12-01T00:00:00Z"}
         ]}));
         assert_eq!(items[0]["stars"], 7);
         assert_eq!(items[0]["updated"], "2026-12-14T10:00:00Z");
-        assert_eq!(items[0]["url"], "https://github.com/newfpv/yajarvis-plugin-weather");
+        assert_eq!(items[0]["url"], "https://github.com/xroftos/yajarvis-plugin-weather");
         assert!(items[1]["stars"].is_null() && items[1]["updated"].is_null());
         apply_repo_stats(&mut items, &json!({"message":"API rate limit exceeded"}));
         assert_eq!(items[0]["stars"], 7);
@@ -564,8 +564,8 @@ mod tests {
         }
         // Сборка форка (JARVIS_REPO) берёт плагины там же, где и сборка автора.
         if option_env!("JARVIS_PLUGINS_REPO").is_none() {
-            assert_eq!(official_source("weather"), "newfpv/yajarvis-plugin-weather");
-            assert!(official_url("index.json").contains("/newfpv/YaJarvis/"));
+            assert_eq!(official_source("weather"), "xroftos/yajarvis-plugin-weather");
+            assert!(official_url("index.json").contains("/xroftos/sheptun/"));
         }
         let mixed = json!({"plugins": [
             {"id": "chatgpt", "kind": "rust", "name": "ChatGPT"},
