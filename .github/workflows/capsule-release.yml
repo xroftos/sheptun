@@ -30,9 +30,14 @@ jobs:
 
       - name: Zig 0.15.x
         run: |
-          curl -sL https://ziglang.org/download/index.json | python3 -c "import json,sys; d=json.load(sys.stdin); v=[k for k in d if k!='master' and k.startswith('0.15')][0]; print(d[v]['x86_64-linux']['tarball'])" > zigurl
-          curl -sL "$(cat zigurl)" | tar xz
-          echo "$PWD/zig-*" >> "$GITHUB_PATH"
+          url=$(curl -sL https://ziglang.org/download/index.json | python3 -c "import json,sys; d=json.load(sys.stdin); v=[k for k in d if k!='master' and k.startswith('0.15')][0]; print(d[v]['x86_64-linux']['tarball'])")
+          echo "zig tarball: $url"
+          case "$url" in
+            *.tar.xz) curl -sL "$url" | tar xJ ;;
+            *.tar.gz) curl -sL "$url" | tar xz ;;
+            *) echo "неизвестный формат архива zig: $url"; exit 1 ;;
+          esac
+          echo "$PWD"/zig-* >> "$GITHUB_PATH"
 
       - name: Panel
         run: |
