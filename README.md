@@ -47,8 +47,16 @@
 
 ## Установка — Linux
 
-**Требования:** VK Капсула с root-доступом ([capsula-jb](https://github.com/librecapsula/capsula-userspace-jailbreak)),
-снятый **полный бэкап флеша** (`capsula-jb backup`), на компьютере — `adb`, `curl`.
+**Требования:**
+- VK Капсула с root-доступом ([capsula-jb](https://github.com/librecapsula/capsula-userspace-jailbreak))
+  и снятым **полным бэкапом флеша** (`capsula-jb backup`);
+- на капсуле включён **adb по сети** (порт 5555);
+- на компьютере установлен **`adb`** (Debian/Ubuntu: `sudo apt install adb`,
+  Windows: [Platform Tools](https://developer.android.com/tools/releases/platform-tools),
+  macOS: `brew install android-platform-tools`) и включён в `PATH`;
+- `curl` — для установки одной строкой.
+
+Проверить связь с капсулой: `adb connect <IP-капсулы>:5555 && adb shell id`.
 
 Установка в одну строку (скачает установщик из Releases, найдёт капсулу, поставит файлы и автозапуск):
 
@@ -57,6 +65,9 @@ curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.s
 ```
 
 Или из репозитория: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh capsule/install-to-capsule.sh`.
+
+Установщик открывает локальную веб-страницу с пошаговым мастером —
+ставить можно и из неё, и целиком через adb (`sh capsule/install-to-capsule.sh` без мастера).
 
 Логи: `adb shell 'tail -f /tmp/jarvisd/jarvisd.log'`.
 
@@ -71,8 +82,9 @@ curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.s
 ### Установка — Windows
 
 Скачайте `SheptunSetup-windows-amd64.exe` из [Releases](https://github.com/xroftos/sheptun/releases) —
-установщик сам скачает Android Platform Tools, найдёт капсулу и развернёт Шептуна,
-как на Linux. В колонке должен быть доступен adb по сети (порт 5555).
+установщик откроет локальную веб-страницу с пошаговым мастером и развернёт Шептуна.
+Перед запуском: установите [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+(`adb.exe` в `PATH`) и включите на капсуле adb по сети (порт 5555).
 
 Или одной строкой в PowerShell:
 

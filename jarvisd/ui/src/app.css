@@ -62,7 +62,7 @@ code, .mono { font: 12px/16px var(--mono); color: var(--fg2); }
 .app { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
 .side { background: var(--bg0); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-x: hidden; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; line-height: 20px; font-weight: 500; }
-.brand-mascot { width: 24px; height: 24px; flex: none; border-radius: 7px; object-fit: cover; }
+.brand-mascot { width: 40px; height: 40px; flex: none; border-radius: 12px; object-fit: cover; }
 .side .brand { height: 28px; padding: 0 12px; }
 .ver { margin-left: auto; font: 12px/16px var(--mono); color: var(--fg3); }
 .status { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; margin: 8px 0 12px; color: var(--fg2); font-size: 13px; }
