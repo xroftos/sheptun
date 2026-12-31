@@ -90,6 +90,56 @@ irm https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.ps1
 > примерно через **2–3 минуты** — он ждёт, пока Маруся полностью инициализирует
 > аудио, чтобы не мешать ей. Услышите «Джарвис на связи» — значит, готов.
 
+### Ручная установка через adb (запасной вариант)
+
+Если однострочник не сработал, всё то же самое делается руками —
+скачать архив из [Releases](https://github.com/xroftos/sheptun/releases), распаковать и залить.
+
+**Linux / macOS:**
+
+```sh
+# 1. связь с капсулой (IP смотрите в приложении Маруси или в роутере)
+adb connect <IP-капсулы>:5555
+adb shell id                      # должно ответить uid=0(root)
+
+# 2. скачать и распаковать архив сборки
+curl -fLO https://github.com/xroftos/sheptun/releases/latest/download/sheptun-capsule-arm64.zip
+unzip sheptun-capsule-arm64.zip -d sheptun
+
+# 3. залить файлы
+adb shell 'mkdir -p /data/opt/jarvisd'
+adb push sheptun/. /data/opt/jarvisd/
+adb shell 'chmod 755 /data/opt/jarvisd/jarvisd /data/opt/jarvisd/jarvis-supervisor /data/opt/jarvisd/jarvisd.sh'
+
+# 4. запустить и смотреть лог
+adb shell '/data/opt/jarvisd/jarvisd.sh start'
+adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
+```
+
+**Windows (PowerShell):**
+
+```powershell
+adb connect <IP-капсулы>:5555
+adb shell id
+
+curl.exe -fLO https://github.com/xroftos/sheptun/releases/latest/download/sheptun-capsule-arm64.zip
+Expand-Archive sheptun-capsule-arm64.zip -DestinationPath sheptun
+
+adb shell 'mkdir -p /data/opt/jarvisd'
+adb push sheptun\. /data/opt/jarvisd/
+adb shell 'chmod 755 /data/opt/jarvisd/jarvisd /data/opt/jarvisd/jarvis-supervisor /data/opt/jarvisd/jarvisd.sh'
+
+adb shell '/data/opt/jarvisd/jarvisd.sh start'
+adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
+```
+
+Автозапуск после включения питания настраивает только `install.sh` (хук в
+`S98selfcheck.sh`). При ручной установке Джарвис стартует командой из шага 4,
+а автозапуск получите, доустановив скриптом в один слой поверх.
+
+Несколько устройств в adb? Выберите капсулу: `adb devices`, затем добавляйте
+`-s <serial>` к каждой команде, например `adb -s 192.168.1.106:5555 shell id`.
+
 ## Планы развития
 
 - [ ] **Стабильность** — длительные прогоны, watchdog, автообновление, крэш-репорты
