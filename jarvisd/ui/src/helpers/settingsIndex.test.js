@@ -22,6 +22,11 @@ test("у каждой настройки есть название раздел�
   for (const [label, url] of settingsIndex) {
     assert.ok(!seen.has(url + label), label);
     seen.add(url + label);
+    // Настройку со страницы внутри раздела поиск не предлагает: ему некуда вести.
+    if (keys === null) {
+      assert.ok(!findSettings(label, "/profiles/p1").some((s) => s.label === label && s.url === url), label);
+      continue;
+    }
     const found = findSettings(label, "/profiles/p1").find((s) => s.label === label);
     assert.ok(found?.section, label);
   }

@@ -2637,6 +2637,7 @@ mod tests {
             confident: true,
             memory: true,
             auto_assistant: false,
+            character: String::new(),
         }));
         let _guard = tools.enter_voice_session(VoiceSessionContext {
             close_after_reply: Arc::new(|| {}),
@@ -2704,6 +2705,55 @@ mod tests {
         assert!(calls[0].speaker.is_none());
         assert!(calls[1].account.is_none());
         assert_eq!(calls[1].speaker.as_ref().map(|s| s.id.as_str()), Some("vp-dima"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn get_context_respects_personal_and_guest_memory() {
+        let dir = std::env::temp_dir().join(format!("jarvis-getctx-{}", crate::settings::rand_hex(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(dir.join("settings.json")).unwrap();
+        store.update(|s| -> std::io::Result<()> {
+            s.context.dynamic_via_tool = true;
+            s.memory.people = true;
+            Ok(())
+        }).unwrap();
+        let root = crate::memory::Memory::load(dir.join("memory.json"), Box::new(|| true), Box::new(jiff::Zoned::now));
+        root.add("Планета", "Нептун");
+        root.scoped(Some("person/a")).add("Планета", "Сатурн");
+        root.scoped(Some("person/b")).add("Планета", "Юпитер");
+        let mut tools = Tools::new(Host::new(dir.clone(), crate::plugins::Hooks::default()), store.clone());
+        tools.memory = Some(root.clone());
+        store.set_dialog_profile(Some("main".into()));
+        store.set_dialog_voice_active(true);
+        let speaker = crate::bio::SpeakerMatch {
+            id: "a".into(), name: "А".into(), profile_id: "main".into(), score: 0.95,
+            confident: true, memory: true, auto_assistant: false, character: String::new(),
+        };
+        for (who, expected) in [
+            (None, None),
+            (Some(speaker.clone()), Some("Сатурн")),
+            (Some(crate::bio::SpeakerMatch { id: "b".into(), ..speaker.clone() }), Some("Юпитер")),
+            (Some(crate::bio::SpeakerMatch { confident: false, ..speaker.clone() }), None),
+            (Some(crate::bio::SpeakerMatch { memory: false, ..speaker }), None),
+        ] {
+            store.set_dialog_speaker(who);
+            for args in [r#"{"section":"memory"}"#, r#"{"section":"all"}"#] {
+                let reply = tools.call("get_context", args).await;
+                for planet in ["Нептун", "Сатурн", "Юпитер"] {
+                    assert_eq!(reply.contains(planet), expected == Some(planet), "{args}, {expected:?}: {reply}");
+                }
+            }
+        }
+        store.update(|s| -> std::io::Result<()> {
+            s.memory.people = false;
+            s.memory.separate = true;
+            Ok(())
+        }).unwrap();
+        store.set_dialog_profile(Some("other".into()));
+        root.scoped(Some("other")).add("Планета", "Марс");
+        let reply = tools.call("get_context", r#"{"section":"memory"}"#).await;
+        assert!(reply.contains("Марс") && !reply.contains("Нептун"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
