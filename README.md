@@ -48,19 +48,17 @@
 ## Установка — Linux
 
 **Требования:** VK Капсула с root-доступом ([capsula-jb](https://github.com/librecapsula/capsula-userspace-jailbreak)),
-снятый **полный бэкап флеша** (`capsula-jb backup`), на компьютере — `adb`, `curl`, `unzip`.
+снятый **полный бэкап флеша** (`capsula-jb backup`), на компьютере — `adb`, `curl`.
+
+Установка в одну строку (скачает установщик из Releases, найдёт капсулу, поставит файлы и автозапуск):
 
 ```sh
-git clone https://github.com/xroftos/sheptun.git
-cd sheptun
-
-# скачает готовую сборку из Releases, поставит файлы и автозапуск
-sh capsule/install-to-capsule.sh
-
-# первый запуск
-adb shell '/data/opt/jarvisd/jarvisd.sh start'
-adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
+curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.sh | sh
 ```
+
+Или из репозитория: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh capsule/install-to-capsule.sh`.
+
+Логи: `adb shell 'tail -f /tmp/jarvisd/jarvisd.log'`.
 
 Дальше откройте `http://<IP-колонки>:8080`, задайте AI-провайдера и ключ —
 и позвите Шептуна. Пошаговый чек-лист первичной проверки: [docs/PHASE1.md](docs/PHASE1.md).
