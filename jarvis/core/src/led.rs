@@ -1280,6 +1280,42 @@ impl St {
         }
     }
 
+    /// VK Капсула: раскладка кольца. 36 каналов IS31FL3236 = 12 RGB-пикселей по 3 канала
+    /// (`CAPSULE_PIXELS` = 12): пиксель p (с нуля) — каналы led3p+1..led3p+3, внутри
+    /// пикселя порядок (G, R, B) (проверено на живой колонке: led25=G, led26=R, led27=B).
+    /// Внизу кольца пиксели 8 (справа, led25) и 9 (слева, led28); заливка идёт от них
+    /// вверх в обе стороны.
+    const CAPSULE_PIXELS: usize = 12;
+    /// Цвет кольца Джарвиса — беж (стоковый голубой остаётся у Маруси). [R, G, B].
+    const CAPSULE_TINT: [f64; 3] = [0.95, 0.80, 0.50];
+
+    /// Доля канала внутри пикселя (0=G, 1=R, 2=B) → множитель цвета.
+    fn capsule_tint(sub: usize) -> f64 {
+        match sub {
+            1 => Self::CAPSULE_TINT[0],
+            0 => Self::CAPSULE_TINT[1],
+            _ => Self::CAPSULE_TINT[2],
+        }
+    }
+
+    /// VK Капсула, режим слушания: кольцо-эквалайзер. `hear` — уровень микрофона 0..1:
+    /// от нижних пикселей (led25/led28) заливка расползается вверх в обе стороны,
+    /// яркость падает с высотой и слегка мерцает в тон шума; в тишине кольцо едва «дышит».
+    fn capsule_listen_shape(hear: f64, hear_t: f64, ch: usize, t: f64) -> f64 {
+        let per = 36 / Self::CAPSULE_PIXELS; // каналов на пиксель (3)
+        let pixel = ch / per; // 0..11
+        let sub = ch % per; // 0 = G, 1 = R, 2 = B
+        // Шагов от низа: пиксель 8 — низ справа, 9 — низ слева, дальше вверх по сторонам.
+        let k = if pixel <= 8 { 8 - pixel } else { pixel - 9 };
+        let elev = k as f64 * 30.0; // 0° — низ, 150° — верх
+        let fill = hear.clamp(0.0, 1.0).powf(0.6) * 180.0;
+        let lit = ((fill - elev) / 30.0 + 1.0).clamp(0.0, 1.0);
+        let grade = 1.0 - 0.35 * k as f64 / 6.0; // выше по кольцу — тусклее
+        let flick = 0.85 + 0.15 * (hear_t * 3.0).clamp(0.0, 1.0); // мерцание в тон шума
+        let breath = 0.08 + 0.04 * (2.0 * PI * t / 2.8).cos(); // тишина: кольцо едва дышит
+        lit.max(breath) * grade * flick * Self::capsule_tint(sub)
+    }
+
     fn clock_shape_at(mode: Mode, one_based: bool, level: f64, hear: f64, seg: &str, t: f64) -> f64 {
         let Some(p) = clock_digit_pos(seg, one_based) else {
             return 0.0;
@@ -2861,8 +2897,21 @@ impl St {
             mini1.paint(pixels);
         }
         for c in self.chans.iter_mut() {
-            let s = Self::shape_at(mode, groups, lvl_elapsed, level, doa, c.group, t);
-            let v = gamma_brightness(pal[c.color_idx] * s * self.dim, c.max);
+            let (s, base) = if capsule_leds() {
+                // VK Капсула: бежевый цвет кольца; в слушании — кольцо-эквалайзер,
+                // заполняющееся снизу вверх по уровню микрофона, как у Маруси.
+                // Палитра станций гасит кольцо (белый — 0.43): у капсулы яркость
+                // задаёт сама форма, а не палитра.
+                let shape = if mode == Mode::Listening {
+                    Self::capsule_listen_shape(self.hear, self.hear_t, c.group, t)
+                } else {
+                    Self::shape_at(mode, groups, lvl_elapsed, level, doa, c.group, t)
+                };
+                (shape * Self::capsule_tint(c.group % 3), 1.0)
+            } else {
+                (Self::shape_at(mode, groups, lvl_elapsed, level, doa, c.group, t), pal[c.color_idx])
+            };
+            let v = gamma_brightness(base * s * self.dim, c.max);
             if v != c.last {
                 write(&c.path, v);
                 c.last = v;
