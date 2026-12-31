@@ -1,5 +1,5 @@
 #!/bin/sh
-# Сборка VkJarvice — YaJarvis для VK Капсулы (RK3308). Статический aarch64-musl.
+# Сборка Шептуна (sheptun) — голосового ассистента для VK Капсулы (RK3308). Статический aarch64-musl.
 # Требуется: rustup (stable + aarch64-unknown-linux-musl), zig 0.15.x, node/npm, cmake, ninja, zip.
 # Панель должна быть собрана:  npm ci && npm run build:panel
 #
@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
 
-: "${VERSION:=0.11.9-capsule.1}" "${REPO:=xroftos/VkJarvice}" "${ZIG:=zig}"
+: "${VERSION:=0.11.9-capsule.4}" "${REPO:=xroftos/sheptun}" "${ZIG:=zig}"
 export JARVIS_VERSION="$VERSION" JARVIS_REPO="$REPO"
 
 # ---------- preflight: падаем с понятным сообщением, а не молча ----------
@@ -72,9 +72,9 @@ cp models/wake.bin models/wake-capsule.bin models/oww.bin models/wake_oww.bin "$
 for file in jarvisd.sh S98jarvisd; do tr -d '\r' < "station/$file" > "$stage/$file"; done
 chmod +x "$stage/jarvisd.sh" "$stage/S98jarvisd"
 
-rm -f "$out/vkjarvice-capsule-arm64.zip"
-(cd "$stage" && zip -q "$out/vkjarvice-capsule-arm64.zip" ./*)
+rm -f "$out/sheptun-capsule-arm64.zip"
+(cd "$stage" && zip -q "$out/sheptun-capsule-arm64.zip" ./*)
 (cd "$stage" && sha256sum ./*) > "$out/SHA256SUMS"
 echo
 ls -la "$stage"
-echo "Артефакт: $out/vkjarvice-capsule-arm64.zip"
+echo "Артефакт: $out/sheptun-capsule-arm64.zip"
