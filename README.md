@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/top_logo.jpg" width="200" alt="Шапка Шептуна">
+<img src="assets/top_logo.jpg" width="1000" alt="Шапка Шептуна">
 
 # Шептун
 
