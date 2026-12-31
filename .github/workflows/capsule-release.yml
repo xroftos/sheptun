@@ -1,0 +1,107 @@
+name: capsule-release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust (aarch64-musl)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: Зависимости
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip cmake ninja-build musl-tools
+
+      - name: Zig 0.15.x
+        run: |
+          curl -sL https://ziglang.org/download/index.json | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+v=[k for k in d if k!='master' and k.startswith('0.15')][0]
+print(d[v]['x86_64-linux']['tarball'])" > zigurl
+          curl -sL "$(cat zigurl)" | tar xz
+          echo "$PWD/zig-*" >> "$GITHUB_PATH"
+
+      - name: Панель
+        run: |
+          npm ci
+          npm run build:panel
+
+      - name: Сборка капсулы
+        run: |
+          VERSION=${GITHUB_REF_NAME#v} sh capsule/build-capsule.sh
+        env:
+          JARVIS_VERSION: ${{ github.ref_name }}
+          JARVIS_REPO: xroftos/sheptun
+
+      - name: Архив
+        run: |
+          mkdir -p out
+          cp build/capsule/sheptun-capsule-arm64.zip out/
+          (cd build/capsule && sha256sum sheptun-capsule-arm64.zip) > out/SHA256SUMS
+
+      - name: Выложить в релиз
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          # релиза ещё нет — создаём черновик, чтобы залить ассеты
+          ID=$(curl -s -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/${{ github.repository }}/releases \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"draft\":true}" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id',''))")
+          [ -n "$ID" ] || { echo "не создался релиз"; exit 1; }
+          # есть черновик/релиз с этим тегом — берём его
+          EX=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id','') if 'id' in d else '')")
+          [ -n "$EX" ] && ID="$EX"
+          # удаляем старый ассет с тем же именем, если был
+          OLD=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/$ID/assets" \
+            | python3 -c "
+import json,sys
+for a in json.load(sys.stdin):
+    if a['name']=='sheptun-capsule-arm64.zip': print(a['id']); break")
+          [ -n "$OLD" ] && curl -s -X DELETE -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/assets/$OLD"
+          curl -s -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Content-Type: application/zip" \
+            --data-binary @out/sheptun-capsule-arm64.zip \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$ID/assets?name=sheptun-capsule-arm64.zip" -o /dev/null -w "zip: %{http_code}\n"
+          OLD2=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/$ID/assets" \
+            | python3 -c "
+import json,sys
+for a in json.load(sys.stdin):
+    if a['name']=='SHA256SUMS': print(a['id']); break")
+          [ -n "$OLD2" ] && curl -s -X DELETE -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/assets/$OLD2"
+          curl -s -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Content-Type: text/plain" \
+            --data-binary @out/SHA256SUMS \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$ID/assets?name=SHA256SUMS" -o /dev/null -w "sums: %{http_code}\n"
+          # черновик, созданный здесь, публикуем; существующий релиз не трогаем
+          if [ "$ID" != "$EX" ]; then
+            curl -s -X PATCH -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/${{ github.repository }}/releases/$ID \
+              -d '{"draft":false}' -o /dev/null -w "публикация: %{http_code}\n"
+          fi
