@@ -45,8 +45,9 @@ pick_device() {
     done
     ncap=$(printf '%s' "$caps" | grep -c .)
     if [ "$ncap" -eq 1 ]; then
-        ADB="adb -s $(printf '%s' "$caps" | tr -d ' ')"
-        echo "Капсула найдена: $(printf '%s' "$caps" | tr -d ' ')"
+        found=$(printf '%s' "$caps" | xargs)
+        ADB="adb -s $found"
+        echo "Капсула найдена: $found"
         return
     fi
     # Несколько капсул (или ни одной, но есть похожие устройства) — спросим.
