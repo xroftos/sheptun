@@ -239,7 +239,14 @@ fn load_builtin_jarvis(data: &Path, training: bool) -> (Vec<u8>, bool) {
     {
         return (bin, true);
     }
-    (crate::wake_profiles::BUILTIN_JARVIS.to_vec(), false)
+    // На капсуле — модель, адаптированная под спектр single_plugin: штатная на капсульном
+    // звуке не срабатывает (доменный сдвиг VQE, см. kws/adapt_capsule.py).
+    let builtin = if crate::audio::capsule() {
+        crate::wake_profiles::BUILTIN_JARVIS_CAPSULE
+    } else {
+        crate::wake_profiles::BUILTIN_JARVIS
+    };
+    (builtin.to_vec(), false)
 }
 
 fn is_oww_head(bytes: &[u8]) -> bool {

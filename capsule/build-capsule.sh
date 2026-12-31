@@ -3,14 +3,15 @@
 # Требуется: rustup (stable + aarch64-unknown-linux-musl), zig 0.15.x, node/npm, cmake, ninja, zip.
 # Панель должна быть собрана:  npm ci && npm run build:panel
 #
-# Если собирать не хочется — готовый бинарник лежит в Releases (TAG:=v0.1.1-capsule.2),
+# Если собирать не хочется — готовый бинарник лежит в Releases,
 # а capsule/install-to-capsule.sh скачает его сам.
 set -eu
 cd "$(dirname "$0")/.."
 
-: "${VERSION:=0.11.9-capsule.1}" "${REPO:=xroftos/VkJarvice}" "${ZIG:=zig}"
-
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
+
+: "${VERSION:=0.11.9-capsule.1}" "${REPO:=xroftos/VkJarvice}" "${ZIG:=zig}"
+export JARVIS_VERSION="$VERSION" JARVIS_REPO="$REPO"
 
 # ---------- preflight: падаем с понятным сообщением, а не молча ----------
 command -v cargo >/dev/null 2>&1 || miss "нет cargo. Поставь Rust: https://rustup.rs (sh rustup.rs -y)"
@@ -27,7 +28,6 @@ rustup target list --installed 2>/dev/null | grep -q '^aarch64-unknown-linux-mus
 test -f "$PWD/build/ui/panel/index.html" || \
     miss "UI не собран: npm ci && npm run build:panel"
 
-export JARVIS_VERSION="$VERSION" JARVIS_REPO="$REPO"
 ZIG=$(command -v "$ZIG")
 export ZIG
 
@@ -68,7 +68,7 @@ mkdir -p "$stage"
 release="$PWD/jarvis/target/$target/release"
 cp "$release/jarvis" "$stage/jarvisd"
 cp "$release/jarvis-supervisor" "$stage/"
-cp models/wake.bin models/oww.bin models/wake_oww.bin "$stage/"
+cp models/wake.bin models/wake-capsule.bin models/oww.bin models/wake_oww.bin "$stage/"
 for file in jarvisd.sh S98jarvisd; do tr -d '\r' < "station/$file" > "$stage/$file"; done
 chmod +x "$stage/jarvisd.sh" "$stage/S98jarvisd"
 

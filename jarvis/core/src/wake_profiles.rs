@@ -14,6 +14,9 @@ use std::{
 pub const DEFAULT_PHRASE: &str = "Джарвис";
 // Panel updates replace only jarvisd. Never depend on the age of the station bundle.
 pub const BUILTIN_JARVIS: &[u8] = include_bytes!("../../../models/wake.bin");
+/// Тот же детектор, адаптированный под голосовой фронтенд VK Капсулы (single_plugin):
+/// mean-нормировка сдвинута под спектр капсульной речи (kws/adapt_capsule.py).
+pub const BUILTIN_JARVIS_CAPSULE: &[u8] = include_bytes!("../../../models/wake-capsule.bin");
 pub const TUNED_MODEL: &str = "plugins/training/data/wake.bin.tuned";
 pub const TUNED_PREV: &str = "plugins/training/data/wake.bin.tuned.prev";
 pub const MAX_MODEL: usize = 4 << 20;
@@ -26,14 +29,18 @@ pub fn sync_builtin(data: &Path) -> std::io::Result<()> {
         "a6cc039f96f9c3c743ff8c2f3cda7fcbb6bc68ba3228f1c1b7c0c3a8cf9c3f7b",
         "73bf75ddb47993b7c7e75f959454f4f2ecc17ab7217b15280c208ed7cba5a8cf",
     ];
+    #[cfg(unix)]
+    let builtin: &[u8] = if crate::audio::capsule() { BUILTIN_JARVIS_CAPSULE } else { BUILTIN_JARVIS };
+    #[cfg(not(unix))]
+    let builtin: &[u8] = BUILTIN_JARVIS;
     let path = data.join("wake.bin");
     match fs::read(&path) {
-        Ok(bytes) if bytes == BUILTIN_JARVIS || !PREVIOUS_STOCK.contains(&format!("{:x}", Sha256::digest(&bytes)).as_str()) => return Ok(()),
+        Ok(bytes) if bytes == builtin || !PREVIOUS_STOCK.contains(&format!("{:x}", Sha256::digest(&bytes)).as_str()) => return Ok(()),
         Ok(_) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    write_atomic(&path, BUILTIN_JARVIS, 0o644)
+    write_atomic(&path, builtin, 0o644)
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -310,6 +317,39 @@ pub fn remove(data: &Path, id: &str, store: &Store) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Модель для капсулы — те же веса, что у штатной, но mean-нормировка сдвинута
+    /// под спектр single_plugin (kws/adapt_capsule.py): сдвиг спадает к высоким полосам.
+    #[test]
+    fn capsule_model_loads_and_shifts_only_normalization() {
+        let parse = |bytes: &[u8]| {
+            let n = u32::from_le_bytes(bytes[5..9].try_into().unwrap()) as usize;
+            let head: serde_json::Value = serde_json::from_slice(&bytes[9..9 + n]).unwrap();
+            let floats = bytes[9 + n..]
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                .collect::<Vec<f32>>();
+            (head, floats)
+        };
+        assert!(BUILTIN_JARVIS_CAPSULE.len() == BUILTIN_JARVIS.len(), "тот же размер файла");
+        let (head, floats) = parse(BUILTIN_JARVIS_CAPSULE);
+        let (head_station, floats_station) = parse(BUILTIN_JARVIS);
+        assert_eq!(head, head_station, "архитектура и пороги не менялись");
+        let n_mels = head["n_mels"].as_u64().unwrap() as usize;
+        let shifts: Vec<f32> = floats[..n_mels]
+            .iter()
+            .zip(&floats_station[..n_mels])
+            .map(|(a, b)| a - b)
+            .collect();
+        assert!(shifts.iter().all(|s| *s > 4.0 && *s < 13.0), "сдвиг 5..13 ln: {shifts:?}");
+        assert!(shifts[0] > shifts[n_mels - 1], "АЧХ капсулы: низы сдвинуты сильнее");
+        assert_eq!(floats[n_mels..], floats_station[n_mels..], "веса сети и std не менялись");
+        assert_eq!(
+            jarvis_dsp::kws::Kws::load(BUILTIN_JARVIS_CAPSULE, Box::new(|| 5)).is_ok(),
+            true,
+            "модель капсулы загружается детектором"
+        );
+    }
 
     #[test]
     fn named_model_can_be_loaded_and_rolled_back_without_touching_builtin() {

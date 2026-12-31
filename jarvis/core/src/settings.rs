@@ -1800,6 +1800,7 @@ impl Store {
         let mut g = self.inner.write().unwrap();
         let mut next = g.clone();
         f(&mut next)?;
+        clamp_capsule_mic(&mut next, crate::hardware::station_model().id);
         self.save(&next)?;
         self.hot.sync(&next);
         *g = next;
@@ -1911,6 +1912,25 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 pub const MIC_BOOST_DB: (i64, i64) = (5, 24);
 pub const MIC_GAIN_DB: (i64, i64) = (0, 42);
 
+/// VK Капсула: голосовой фронтенд стока (single_plugin) сам держит речь почти в полной
+/// шкале (AGC), любое добавочное усиление клиппирует сигнал и ломает слово активации.
+/// Усиление микрофона и буст распознавания на капсуле всегда нулевые.
+fn clamp_capsule_mic(s: &mut Settings, model: &str) -> bool {
+    if model != "capsule" {
+        return false;
+    }
+    let mut dirty = false;
+    if s.mic_gain_db != 0 {
+        s.mic_gain_db = 0;
+        dirty = true;
+    }
+    if s.mic_boost_db != 0 {
+        s.mic_boost_db = 0;
+        dirty = true;
+    }
+    dirty
+}
+
 fn migrate(s: &mut Settings) -> bool {
     let mut dirty = crate::chatgpt_accounts::ensure(s);
     dirty |= s.normalize_music_display(crate::hardware::station_model().id);
@@ -1919,6 +1939,7 @@ fn migrate(s: &mut Settings) -> bool {
         s.mic_boost_db = boost;
         dirty = true;
     }
+    dirty |= clamp_capsule_mic(s, crate::hardware::station_model().id);
     if s.session_key.is_empty() {
         s.session_key = rand_hex(32);
     }
@@ -2418,6 +2439,22 @@ mod tests {
         assert!(!s.alice_music_enabled());
         s.music_source.clear();
         assert!(s.alice_music_enabled());
+    }
+
+    /// AGC фронтенда капсулы уже нормализует речь: добавочное усиление там всегда ноль.
+    #[test]
+    fn capsule_zeroes_microphone_gains_but_stations_keep_them() {
+        let mut s = Settings::default();
+        s.mic_gain_db = 42;
+        s.mic_boost_db = 24;
+        assert!(clamp_capsule_mic(&mut s, "capsule"));
+        assert_eq!((s.mic_gain_db, s.mic_boost_db), (0, 0), "капсула: усиление отключено");
+        assert!(!clamp_capsule_mic(&mut s, "capsule"), "повторно — не «грязно»");
+        let mut station = Settings::default();
+        station.mic_gain_db = 42;
+        station.mic_boost_db = 24;
+        assert!(!clamp_capsule_mic(&mut station, "midi"));
+        assert_eq!((station.mic_gain_db, station.mic_boost_db), (42, 24), "станции не трогаем");
     }
 
     #[test]
