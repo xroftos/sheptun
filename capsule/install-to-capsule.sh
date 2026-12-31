@@ -54,16 +54,29 @@ adb shell "mkdir -p $D $OVER/etc/init.d"
 adb push "$stage/." "$D/"
 adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 
-echo ">> ставлю автозапуск S98jarvisd в overlay ..."
-adb push "$stage/S98jarvisd" "$OVER/etc/init.d/S98jarvisd"
-adb shell "chmod 755 $OVER/etc/init.d/S98jarvisd"
+# Автозапуск: rcS перечисляет /etc/init.d/S??* ОДИН раз до pivot overlay, поэтому
+# файла, лежащего только в upperdir (S98jarvisd), в списке нет и он никогда не
+# выполнится. Но каждый скрипт rcS разрешает по пути УЖЕ через overlay: затеняем
+# штатный S98selfcheck.sh копией из /rom с добавленным хуком Джарвиса — он есть
+# в перечислении и выполнится. Удаление затенения возвращает штатный скрипт.
+# Голос Маруси: как только поднялась — Джарвис стартует (ждём её websocket,
+# обычно 15–25 с после включения, страховка 50 с). Раньше нельзя: voice-agent
+# кормит аппаратный dw_wdt, и если взять микрофон в момент его инициализации,
+# он не встаёт — watchdog не кормится, и железо сбрасывает колонку через
+# несколько минут.
+echo ">> ставлю автозапуск: затеняю штатный S98selfcheck.sh (хук Джарвиса) ..."
+adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+adb shell "printf '\n# VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).\nready() { netstat -tnp 2>/dev/null | grep -q \"ESTABLISHED.*voice-agent\"; }\nstart_jarvis() {\n  [ -x $D/jarvisd.sh ] || return 0\n  i=0; while [ \\\\$i -lt 25 ] && ! ready; do sleep 2; i=\\\\$((i+1)); done\n  sleep 5; $D/jarvisd.sh boot\n}\ncase \"\\\$1\" in\n  start) start_jarvis & ;;\n  stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;\nesac\n' >> $OVER/etc/init.d/S98selfcheck.sh"
+adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+# Старый механизм больше не нужен (и не работал): убираем, чтобы не было двойного запуска.
+adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
 # ext2 без журнала: перед любой перезагрузкой — sync.
 adb shell 'sync'
 
 echo
 echo "Установлено:"
 echo "  файлы Джарвиса : $D"
-echo "  автозапуск     : $OVER/etc/init.d/S98jarvisd (сработает со следующей перезагрузкой)"
+echo "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, работает с перезагрузкой)"
 echo
 echo "Первый запуск (ручной, см. docs/PHASE1.md):"
 echo "  adb shell '$D/jarvisd.sh start'"

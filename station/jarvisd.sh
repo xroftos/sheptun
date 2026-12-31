@@ -366,6 +366,9 @@ uninstall)
     while mounted "$LAUNCH"; do umount "$LAUNCH" || break; done
     mount -o remount,rw / 2>/dev/null
     rm -f "$INIT" /etc/init.d/S96jarvisd
+    # Автозапуск на капсуле живёт в затенённом S98selfcheck.sh (upperdir overlay):
+    # убираем затенение — сквозь /etc/init.d его удалять нельзя (ушла бы и штатная копия).
+    rm -f /data/overlay/upper/etc/init.d/S98selfcheck.sh /data/overlay/upper/etc/init.d/S98jarvisd
     mount -o remount,ro / 2>/dev/null
     if [ -x "$D/jarvisd" ] && "$D/jarvisd" core-info 2>/dev/null | grep -q '"dns_filter":true'; then
         "$D/jarvisd" dns-restore-hook "$D" || true
