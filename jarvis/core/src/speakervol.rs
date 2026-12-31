@@ -790,8 +790,16 @@ fn run_amixer(tail: &[&str]) -> Result<std::process::Output, String> {
 // а голос Джарвиса играет мимо PA напрямую в dmix «playback» с программным множителем
 // текущего уровня синка (механика та же, что у приглушения музыки на станциях).
 
-/// Каталог среды PA в системе: /tmp/pulse-*/native (PA капсулы работает от пользователя pulse).
+/// Каталог среды PA в системе: сначала стандартные пути системного демона
+/// (`pulseaudio --system` держит сокет в /var/run/pulse/native), затем
+/// пользовательские /tmp/pulse-*/native. Пустая /tmp/pulse-* без сокета не считается.
 pub(crate) fn pulse_runtime_dir() -> Option<std::path::PathBuf> {
+    for dir in ["/var/run/pulse", "/run/pulse"] {
+        let p = std::path::PathBuf::from(dir);
+        if p.join("native").exists() {
+            return Some(p);
+        }
+    }
     std::fs::read_dir("/tmp")
         .ok()?
         .flatten()
