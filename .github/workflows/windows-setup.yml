@@ -1,0 +1,55 @@
+name: windows-setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "jarvis/setup/**"
+      - "jarvis/modules/**"
+      - "installer/ui/**"
+      - "jarvis/embed_ui.rs"
+      - "package.json"
+      - ".github/workflows/windows-setup.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      JARVIS_VERSION: "0.2"
+      JARVIS_REPO: "xroftos/sheptun"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt
+
+      - name: Установочный веб-интерфейс
+        run: |
+          npm ci
+          npm run build:installer
+
+      - name: Сборка jarvis-setup (x86_64-pc-windows-gnu)
+        working-directory: jarvis
+        run: cargo build --release -p jarvis-setup --target x86_64-pc-windows-gnu
+
+      - name: Артефакт
+        run: |
+          mkdir -p out
+          cp jarvis/target/x86_64-pc-windows-gnu/release/jarvis-setup.exe out/SheptunSetup-windows-amd64.exe
+          cd out && sha256sum SheptunSetup-windows-amd64.exe > SHA256SUMS-windows && cat SHA256SUMS-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SheptunSetup-windows-amd64
+          path: |
+            out/SheptunSetup-windows-amd64.exe
+            out/SHA256SUMS-windows
