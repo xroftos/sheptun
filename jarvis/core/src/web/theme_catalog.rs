@@ -58,7 +58,7 @@ fn parse_official_index(index: &Value) -> Result<Vec<Value>, String> {
         }
         item["official"] = true.into();
         if item["author"].is_null() {
-            item["author"] = "YaJarvis".into();
+            item["author"] = "Шептун".into();
         }
         if item["scheme"].as_str() != Some("light") {
             item["scheme"] = "dark".into();

@@ -28,7 +28,7 @@
 
 {#if !inline}
   <h2 id="ask-text">{consent.update_from ? `Новой версии «${plugin.name}» нужно больше` : `«${plugin.name}» получит доступ`}</h2>
-  <p class="about">{about}{#if !consent.official}. Автор YaJarvis этот плагин не проверял{/if}</p>
+  <p class="about">{about}{#if !consent.official}. Автор Шептуна этот плагин не проверял; работа функций на капсуле не тестировалась{/if}</p>
   {#if integrity}
     <p class={["integrity", integrityCls(integrity.status)]}>
       <b>{integrity.detail}</b>

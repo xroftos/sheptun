@@ -77,7 +77,7 @@ pub struct ForgetDevice {
 
 pub async fn forget_device(Path(id): Path<String>, Json(input): Json<ForgetDevice>) -> Response {
     if !input.confirm {
-        return bad("Подтвердите удаление из YaJarvis");
+        return bad("Подтвердите удаление из Шептуна");
     }
     let h = match home() {
         Ok(h) => h,

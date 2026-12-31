@@ -42,14 +42,26 @@ fn default_widget_size() -> String {
     "md".into()
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Тема панели по умолчанию для этой сборки: Gruvbox Material (встроенная).
+fn default_panel_theme() -> String {
+    "gruvbox-material".into()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PanelThemeSettings {
+    #[serde(default = "default_panel_theme")]
     pub active: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, String>,
     #[serde(default)]
     pub revision: u64,
+}
+
+impl Default for PanelThemeSettings {
+    fn default() -> Self {
+        Self { active: default_panel_theme(), overrides: BTreeMap::new(), revision: 0 }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

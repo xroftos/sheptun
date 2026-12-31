@@ -575,7 +575,7 @@ impl Home {
         if let Some(c) = self.zigbee.lock().unwrap().clone() {
             c.forget_local(&d.ieee);
         }
-        self.push_log(&format!("Удалено из YaJarvis: {}", d.name));
+        self.push_log(&format!("Удалено из Шептуна: {}", d.name));
         Ok(())
     }
 

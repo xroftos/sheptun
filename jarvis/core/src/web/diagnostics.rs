@@ -1127,7 +1127,7 @@ pub(crate) fn firmware_build(os_release: &str) -> String {
 
 pub(crate) fn render_report(data: &ReportData, extra_secrets: &[String]) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# YaJarvis diagnostic report");
+    let _ = writeln!(out, "# Шептун diagnostic report");
     let _ = writeln!(out, "generated_at: {}", data.timestamp);
     let _ = writeln!(
         out,

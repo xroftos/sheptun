@@ -112,7 +112,7 @@ struct BuiltinTheme {
 const DEFAULT_THEME: BuiltinTheme = BuiltinTheme {
     id: "default",
     name: "Стандартная",
-    description: "Стандартная тёмная тема панели YaJarvis.",
+    description: "Стандартная тёмная тема панели Шептун.",
     scheme: "dark",
     vars: &[
         ("--bg0", "#121218"),
@@ -254,7 +254,43 @@ const EMERALD_THEME: BuiltinTheme = BuiltinTheme {
     ],
 };
 
-const BUILTIN_THEMES: &[BuiltinTheme] = &[DEFAULT_THEME, LIGHT_BASE, OLED_THEME, EMERALD_THEME];
+const GRUVBOX_THEME: BuiltinTheme = BuiltinTheme {
+    id: "gruvbox-material",
+    name: "Gruvbox Material",
+    description: "Приглушённая тёплая тёмная панель в палитре Gruvbox Material с горчичным акцентом.",
+    scheme: "dark",
+    vars: &[
+        ("--bg0", "#1d2021"),
+        ("--bg", "#282828"),
+        ("--card", "#2c2a26"),
+        ("--raise", "#32302f"),
+        ("--raise2", "#3c3a37"),
+        ("--line", "#3a3735"),
+        ("--line2", "#45403d"),
+        ("--line3", "#5a5450"),
+        ("--soft-line", "rgb(212 190 152 / 0.08)"),
+        ("--soft", "#2c2a26"),
+        ("--fg", "#d4be98"),
+        ("--fg2", "#b8a999"),
+        ("--fg3", "#ada595"),
+        ("--ink2", "#ddc7a1"),
+        ("--acc", "#d8a657"),
+        ("--acc-ink", "#e9cd8f"),
+        ("--acc-soft", "#3a3427"),
+        ("--on-acc", "#282828"),
+        ("--ok", "#b5c689"),
+        ("--ok-soft", "#2d3223"),
+        ("--warn", "#eaa768"),
+        ("--bad", "#ef807a"),
+        ("--bad-soft", "#3a2b28"),
+        ("--radius", "16px"),
+        ("--bg-glow", "rgb(216 166 87 / 0.10)"),
+        ("--side-bg", "#282828"),
+        ("--chat-bg", "#282828"),
+    ],
+};
+
+const BUILTIN_THEMES: &[BuiltinTheme] = &[DEFAULT_THEME, GRUVBOX_THEME, LIGHT_BASE, OLED_THEME, EMERALD_THEME];
 
 fn themes_root(data_dir: &FsPath) -> PathBuf {
     data_dir.join("panel").join("themes")
@@ -504,7 +540,7 @@ fn find_theme(data_dir: &FsPath, id: &str) -> Option<(ThemeManifest, bool)> {
             ThemeManifest {
                 id: b.id.to_string(),
                 name: b.name.to_string(),
-                author: "YaJarvis".into(),
+                author: "Шептун".into(),
                 scheme: b.scheme.to_string(),
                 vars,
                 backdrop_blur: 0,
@@ -1829,8 +1865,9 @@ mod tests {
     #[test]
     fn builtin_themes_contain_four_standard_themes() {
         let ids: Vec<&str> = BUILTIN_THEMES.iter().map(|t| t.id).collect();
-        assert_eq!(ids, vec!["default", "light", "oled", "emerald"]);
+        assert_eq!(ids, vec!["default", "gruvbox-material", "light", "oled", "emerald"]);
         let dir = temp_dir("builtin4");
+        assert!(find_theme(&dir, "gruvbox-material").is_some_and(|(_, b)| b));
         let (light, is_builtin) = find_theme(&dir, "light").unwrap();
         assert!(is_builtin);
         assert_eq!(light.scheme, "light");

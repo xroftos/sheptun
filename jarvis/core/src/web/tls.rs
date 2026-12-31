@@ -162,7 +162,7 @@ fn build_acceptor(cert_der: CertificateDer<'static>, key_der: PrivateKeyDer<'sta
 fn generate_bundle(domain: &str) -> Result<CertBundle, String> {
     let sans = cert_sans(domain);
     let mut params = rcgen::CertificateParams::new(sans.clone()).map_err(|e| e.to_string())?;
-    params.distinguished_name.push(rcgen::DnType::CommonName, format!("YaJarvis ({domain})"));
+    params.distinguished_name.push(rcgen::DnType::CommonName, format!("Шептун ({domain})"));
     let ((sy, sm, sd), (ey, em, ed)) = validity_window();
     params.not_before = rcgen::date_time_ymd(sy, sm, sd);
     params.not_after = rcgen::date_time_ymd(ey, em, ed);
@@ -206,7 +206,7 @@ fn write_bundle(data_dir: &Path, b: &CertBundle, key_pem: &str) -> Result<(), St
 fn create_and_save(data_dir: &Path, domain: &str) -> Result<CertBundle, String> {
     let sans = cert_sans(domain);
     let mut params = rcgen::CertificateParams::new(sans.clone()).map_err(|e| e.to_string())?;
-    params.distinguished_name.push(rcgen::DnType::CommonName, format!("YaJarvis ({domain})"));
+    params.distinguished_name.push(rcgen::DnType::CommonName, format!("Шептун ({domain})"));
     let ((sy, sm, sd), (ey, em, ed)) = validity_window();
     params.not_before = rcgen::date_time_ymd(sy, sm, sd);
     params.not_after = rcgen::date_time_ymd(ey, em, ed);

@@ -102,14 +102,14 @@ use std::{path::PathBuf, sync::Arc};
 
 pub const DEFAULT_REPO: &str = match option_env!("JARVIS_REPO") {
     Some(r) => r,
-    None => "newfpv/YaJarvis",
+    None => "xroftos/sheptun",
 };
 
 /// Откуда официальные плагины: список в этом репозитории, сами плагины — в соседних у того же владельца.
 /// Не `DEFAULT_REPO`: у сборки из форка он свой, а репозитории плагинов есть только у автора.
 pub const PLUGINS_REPO: &str = match option_env!("JARVIS_PLUGINS_REPO") {
     Some(r) => r,
-    None => "newfpv/YaJarvis",
+    None => "xroftos/sheptun",
 };
 
 /// Организация автора с теми же именами репозиториев. Туда идём, только если основной адрес пропал.

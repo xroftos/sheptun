@@ -1,5 +1,5 @@
 //! Встроенный mDNS-ответчик (RFC 6762 / DNS-SD) для локального домена `<имя>.local`
-//! (по умолчанию `yajarvis.local`) и опционального HTTP-редиректа с порта 80 на порт панели.
+//! (по умолчанию `sheptun.local`) и опционального HTTP-редиректа с порта 80 на порт панели.
 //! Не требует внешних демонов вроде avahi-daemon и дополнительных зависимостей Cargo.
 
 use crate::settings::Store;
@@ -21,7 +21,7 @@ use tokio::{
 
 pub const MDNS_ADDR: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
 pub const MDNS_PORT: u16 = 5353;
-pub const DEFAULT_LABEL: &str = "yajarvis";
+pub const DEFAULT_LABEL: &str = "sheptun";
 
 const TYPE_A: u16 = 1;
 const TYPE_PTR: u16 = 12;
@@ -41,7 +41,7 @@ const SERVICE_HTTP: &str = "_http._tcp.local";
 const SERVICE_ENUM: &str = "_services._dns-sd._udp.local";
 
 /// Проверяет и нормализует пользовательскую метку локального домена (до `.local`).
-/// Пустое значение допустимо и означает имя по умолчанию (`yajarvis`).
+/// Пустое значение допустимо и означает имя по умолчанию (`sheptun`).
 pub fn sanitize_label(raw: &str) -> Result<String, String> {
     let mut s = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     if let Some(base) = s.strip_suffix(".local") {
@@ -55,7 +55,7 @@ pub fn sanitize_label(raw: &str) -> Result<String, String> {
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if !(1..=32).contains(&s.len()) || !valid_chars || s.starts_with('-') || s.ends_with('-') {
         return Err(
-            "Локальный домен: латинские буквы, цифры и дефис (1–32 символа), например yajarvis или kitchen"
+            "Локальный домен: латинские буквы, цифры и дефис (1–32 символа), например sheptun или kitchen"
                 .into(),
         );
     }
@@ -1057,7 +1057,7 @@ mod tests {
             false,
             &qs,
             "jarvis.local",
-            "yajarvis._http._tcp.local",
+            "sheptun._http._tcp.local",
             ip,
             8080,
             "lite",
@@ -1078,7 +1078,7 @@ mod tests {
             true,
             &qs,
             "jarvis.local",
-            "yajarvis._http._tcp.local",
+            "sheptun._http._tcp.local",
             ip,
             8080,
             "lite",
@@ -1097,7 +1097,7 @@ mod tests {
             false,
             &ptr_qs,
             "jarvis.local",
-            "yajarvis._http._tcp.local",
+            "sheptun._http._tcp.local",
             ip,
             8080,
             "midi",
@@ -1112,7 +1112,7 @@ mod tests {
         let foreign_pkt = build_query(0, &[("other.local", TYPE_A, CLASS_IN)]);
         let (_, _, f_qs) = parse_questions(&foreign_pkt).unwrap();
         assert!(
-            build_response(0, false, &f_qs, "jarvis.local", "yajarvis._http._tcp.local", ip, 8080, "lite", "0.10.36")
+            build_response(0, false, &f_qs, "jarvis.local", "sheptun._http._tcp.local", ip, 8080, "lite", "0.10.36")
                 .is_none()
         );
     }
@@ -1121,7 +1121,7 @@ mod tests {
     fn detects_conflict_from_another_speaker() {
         let ann = build_announcement(
             "jarvis.local",
-            "yajarvis._http._tcp.local",
+            "sheptun._http._tcp.local",
             Ipv4Addr::new(192, 168, 2, 50),
             8080,
             TTL_DEFAULT,
@@ -1169,7 +1169,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(dir.join("settings.json")).unwrap();
         let mdns = MdnsResponder::new(store);
-        assert_eq!(mdns.active_domain(), "yajarvis.local");
+        assert_eq!(mdns.active_domain(), "sheptun.local");
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let srv = tokio::spawn({
@@ -1181,13 +1181,13 @@ mod tests {
         });
         let mut client = TcpStream::connect(addr).await.unwrap();
         client
-            .write_all(b"GET /speaker HTTP/1.1\r\nHost: yajarvis.local\r\nConnection: close\r\n\r\n")
+            .write_all(b"GET /speaker HTTP/1.1\r\nHost: sheptun.local\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
         let mut reply = String::new();
         client.read_to_string(&mut reply).await.unwrap();
         assert!(reply.starts_with("HTTP/1.1 302 Found\r\n"));
-        assert!(reply.contains("Location: http://yajarvis.local:8080/speaker\r\n"));
+        assert!(reply.contains("Location: http://sheptun.local:8080/speaker\r\n"));
         let _ = srv.await;
         let _ = std::fs::remove_dir_all(dir);
     }

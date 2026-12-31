@@ -21,7 +21,7 @@
   let preview = $derived(shown?.preview || ICONS);
   let note = $derived(shown
     ? [shown.author, `${shown.count} ${plural(shown.count, "иконка", "иконки", "иконок")}`].filter(Boolean).join(" · ")
-    : "Рисунки YaJarvis");
+    : "Рисунки Шептуна");
 
   let sample = $state("");
   onMount(() => {
@@ -126,7 +126,7 @@
           {busy === "add" ? "Читаю…" : "Выбрать файлы"}
         </button>
       </span>
-      <small>ZIP с SVG, набор Iconify в JSON или несколько SVG. Подходят Lucide, Tabler, Phosphor, Material, Remix и другие: нужное найдётся по именам файлов. <a href={sample} download="yajarvis-icons.json">Скачать образец</a></small>
+      <small>ZIP с SVG, набор Iconify в JSON или несколько SVG. Подходят Lucide, Tabler, Phosphor, Material, Remix и другие: нужное найдётся по именам файлов. <a href={sample} download="sheptun-icons.json">Скачать образец</a></small>
     </div>
   </div>
 </section>

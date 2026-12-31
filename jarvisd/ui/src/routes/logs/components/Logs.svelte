@@ -155,7 +155,7 @@
     const blob = new Blob([samples.map(row => JSON.stringify(row)).join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     const url = a.href = URL.createObjectURL(blob);
-    a.download = "yajarvis-hardware-" + Date.now() + ".txt";
+    a.download = "sheptun-hardware-" + Date.now() + ".txt";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -173,7 +173,7 @@
     const header = response.headers.get("Content-Disposition") || "";
     const match = header.match(/filename="?([^";\s]+)"?/i);
     if (match?.[1]) return match[1];
-    return `yajarvis-diag-${new Date().toISOString().slice(0, 10)}.txt`;
+    return `sheptun-diag-${new Date().toISOString().slice(0, 10)}.txt`;
   }
 
   async function downloadReport() {

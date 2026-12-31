@@ -128,12 +128,12 @@
     const { id, name, nwk, last_seen } = opened;
     const keys = devices.some((d) => d.ieee === opened.ieee && d.key != null);
     const target = keys ? `«${name}» и все его клавиши` : `«${name}»`;
-    if (!await ask(`Забыть ${target} в YaJarvis?\n\nУстройство не получит команду выхода из сети. Если оно выйдет на связь, карточка может появиться снова. Сценарии останутся без изменений.`)) return;
+    if (!await ask(`Забыть ${target} в Шептуне?\n\nУстройство не получит команду выхода из сети. Если оно выйдет на связь, карточка может появиться снова. Сценарии останутся без изменений.`)) return;
     removingId = id;
     try {
       await api("POST", `/api/home/devices/${encodeURIComponent(id)}/forget`, { confirm: true, nwk, last_seen });
       if (openedId === id) openedId = "";
-      toast("Карточка удалена из YaJarvis");
+      toast("Карточка удалена из Шептуна");
     } catch (e) {
       toast(e.message, true);
     } finally {
@@ -299,8 +299,8 @@
     </div>
     {#if canForget}
       <div class="forget">
-        <p>Выход из сети не подтверждён. Можно удалить карточку только из YaJarvis.</p>
-        <button type="button" class="btn ghost sm danger" disabled={!!removingId} onclick={forget}>Забыть в YaJarvis</button>
+        <p>Выход из сети не подтверждён. Можно удалить карточку только из Шептуна.</p>
+        <button type="button" class="btn ghost sm danger" disabled={!!removingId} onclick={forget}>Забыть в Шептуне</button>
       </div>
     {/if}
     <p class="tech">IEEE {opened.ieee} · адрес {opened.nwk?.toString(16).padStart(4, "0")}{opened.lqi != null ? " · сигнал " + opened.lqi : ""}{opened.last_seen ? " · на связи " + ago(opened.last_seen) : ""}</p>

@@ -100,8 +100,8 @@
       <label for="cat-file">Плагин из файла</label>
       <input type="file" bind:this={filePicker} accept=".zip,application/zip" hidden onchange={importFile}>
       <button id="cat-file" class="btn" type="button" disabled={!!busy} onclick={() => filePicker.click()}>{busy === "file" ? "Устанавливаю…" : "Выбрать .zip"}</button>
-      <small>Сторонние плагины автор YaJarvis не проверяет — ставьте то, чему доверяете.
-        <a href="https://docs.neewfpv.com/yajarvis/dev/plugins-manifest/" target="_blank" rel="noopener">Как сделать свой</a></small>
+      <small>Сторонние плагины автор Шептуна не проверяет — ставьте то, чему доверяете. Работа функций на VK Капсуле не тестировалась.
+        <a href="https://github.com/xroftos/sheptun" target="_blank" rel="noopener">Как сделать свой</a></small>
     </div>
   </div>
 </section>

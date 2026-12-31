@@ -1,4 +1,4 @@
-//! Автономная настройка Wi-Fi без Алисы: SoftAP («YaJarvis-Setup») через nl80211,
+//! Автономная настройка Wi-Fi без Алисы: SoftAP («Sheptun-Setup») через nl80211,
 //! встроенный DHCPv4, DNS, Captive Portal, 2-минутный watchdog при старте и откат конфига при ошибке.
 //! Никогда не логирует пароли Wi-Fi (PSK) и не вызывает `/etc/init.d/S40wifi stop` (чтобы не выгружать драйвер).
 
@@ -35,7 +35,7 @@ use std::path::Path;
 use std::process::Command;
 use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
 
-pub const AP_SSID: &str = "YaJarvis-Setup";
+pub const AP_SSID: &str = "Sheptun-Setup";
 pub const AP_IP: [u8; 4] = [192, 168, 4, 1];
 pub const AP_IP_STR: &str = "192.168.4.1";
 #[cfg(target_os = "linux")]
@@ -1767,7 +1767,7 @@ input::placeholder{color:var(--fg3);opacity:1}
         <h1>Я-Джарвис</h1>
         <span class="tag">Wi-Fi Setup</span>
       </div>
-      <span class="st ok">Точка доступа YaJarvis-Setup</span>
+      <span class="st ok">Точка доступа Sheptun-Setup</span>
       <p class="sub">Выберите домашнюю сеть 2.4 или 5 ГГц и введите пароль</p>
     </div>
   </header>

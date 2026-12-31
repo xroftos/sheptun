@@ -44,8 +44,8 @@
     }
   }
 
-  const ADDON_LINK = "https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnewfpv%2FYaJarvis";
-  const DOCKER_CMD = "docker build -t jarvis-vosk https://github.com/newfpv/YaJarvis.git#main:jarvis-vosk && docker run -d --name jarvis-vosk --restart unless-stopped -p 2700:2700 jarvis-vosk";
+  const ADDON_LINK = "https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fxroftos%2Fsheptun";
+  const DOCKER_CMD = "docker build -t jarvis-vosk https://github.com/xroftos/sheptun.git#main:jarvis-vosk && docker run -d --name jarvis-vosk --restart unless-stopped -p 2700:2700 jarvis-vosk";
 
   function installVosk(event) {
     return act(event.currentTarget, async () => {

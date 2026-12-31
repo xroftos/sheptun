@@ -13,10 +13,10 @@
 
   const AUTO = [
     ["auto", "Ядро Джарвиса", "Новая версия ставится сама, Джарвис перезапускается за 20 секунд"],
-    ["auto_official", "Официальные плагины", "Погода, музыка, умный дом и другие плагины YaJarvis"],
+    ["auto_official", "Официальные плагины", "Погода, музыка, умный дом и другие плагины Шептуна"],
   ];
   let releasesUrl = $derived(
-    update?.repo ? `https://github.com/${update.repo}/releases` : "https://github.com/newfpv/YaJarvis/releases"
+    update?.repo ? `https://github.com/${update.repo}/releases` : "https://github.com/xroftos/sheptun/releases"
   );
   let releaseUrl = $derived(
     update?.repo && update?.latest ? `https://github.com/${update.repo}/releases/tag/v${update.latest}` : releasesUrl

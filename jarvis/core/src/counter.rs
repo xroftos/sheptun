@@ -23,6 +23,7 @@ const MODELS: &[&str] = &[
     "station3",
     "street",
     "fiero",
+    "capsule",
 ];
 
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq, Debug)]

@@ -230,7 +230,7 @@
 <Gate {access} {login} />
 <div id="app" class="app" class:hidden={!active}>
   <aside inert={modal} class="side" id="side">
-    <a class="brand" href="/"><span class="orb" id="orb" data-s={orb.state} role="img" aria-label={orb.text} title={orb.text}><i></i></span><span class="brand-t"><b>YaJarvis</b><small id="ver">v{sidebar?.version ?? "…"}</small></span></a>
+    <a class="brand" href="/"><img class="brand-mascot" src="/sheptun-mascot.png" alt="Шептун" width="24" height="24"><span class="orb" id="orb" data-s={orb.state} role="img" aria-label={orb.text} title={orb.text}><i></i></span><span class="brand-t"><b>Шептун</b><small id="ver">v{sidebar?.version ?? "…"}</small></span></a>
     {#snippet pinnedLinks()}
       {#each pins as url (url)}
         {@const entry=destinations.find(d=>d[2]===url)}

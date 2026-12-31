@@ -220,13 +220,13 @@
   let wifiApStarting = $state(false);
   async function startWifiAp() {
     if (wifiApStarting) return;
-    if (!await ask("Включить точку доступа YaJarvis-Setup? Колонка временно отключится от текущего Wi-Fi (до 10 минут или до выбора новой сети).")) {
+    if (!await ask("Включить точку доступа Sheptun-Setup? Колонка временно отключится от текущего Wi-Fi (до 10 минут или до выбора новой сети).")) {
       return;
     }
     wifiApStarting = true;
     try {
       const res = await api("POST", "/api/wifi/setup/start");
-      toast(`Точка доступа ${res?.ssid || "YaJarvis-Setup"} запускается — подключитесь с телефона к ней`);
+      toast(`Точка доступа ${res?.ssid || "Sheptun-Setup"} запускается — подключитесь с телефона к ней`);
     } catch (error) {
       toast(error.message, true);
     } finally {
@@ -272,7 +272,7 @@
     const message = key === "city"
       ? "Город сохранён"
       : key === "local_domain"
-        ? (value ? `Локальный домен сохранён: http://${value.replace(/\.local\.?$/i, "").toLowerCase()}.local` : "Локальный домен по умолчанию: http://yajarvis.local")
+        ? (value ? `Локальный домен сохранён: http://${value.replace(/\.local\.?$/i, "").toLowerCase()}.local` : "Локальный домен по умолчанию: http://sheptun.local")
         : key === "dns_servers"
           ? (value ? `DNS сохранён: ${value}` : "DNS снова берётся из системы")
           : value ? `Колонка стоит: ${value}` : "Комната колонки не задана";
@@ -434,8 +434,8 @@
   <div class="f">
     <label for="s-local-domain">Локальный домен (.local)</label>
     <input id="s-local-domain" type="text" value={settings.local_domain || ""} disabled={pending.has("local_domain")}
-      placeholder="yajarvis" autocomplete="off" spellcheck="false" onchange={(event) => saveText(event, "local_domain")}>
-    <small>Адрес панели: http://{state.speaker?.local_domain || "yajarvis.local"}{state.speaker?.panel_port && state.speaker.panel_port !== 80 ? `:${state.speaker.panel_port}` : ""}</small>
+      placeholder="sheptun" autocomplete="off" spellcheck="false" onchange={(event) => saveText(event, "local_domain")}>
+    <small>Адрес панели: http://{state.speaker?.local_domain || "sheptun.local"}{state.speaker?.panel_port && state.speaker.panel_port !== 80 ? `:${state.speaker.panel_port}` : ""}</small>
   </div>
   <div class="f">
     <label for="s-dns-mode">DNS</label>
@@ -471,7 +471,7 @@
     <button id="wifi-ap" type="button" class="btn" disabled={wifiApStarting} onclick={startWifiAp}>
       {wifiApStarting ? "Включаю…" : "Включить точку доступа"}
     </button>
-    <small>Колонка включит сеть YaJarvis-Setup для настройки. То же — 5 нажатий кнопки микрофона.</small>
+    <small>Колонка включит сеть Sheptun-Setup для настройки. То же — 5 нажатий кнопки микрофона.</small>
   </div>
 {/snippet}
 

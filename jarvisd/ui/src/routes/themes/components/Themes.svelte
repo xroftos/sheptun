@@ -188,7 +188,7 @@
         installed: true,
         official: Boolean(t.builtin),
         description: t.description || (t.builtin
-          ? (t.scheme === "light" ? "Встроенная светлая тема панели YaJarvis." : "Встроенная тёмная тема панели YaJarvis.")
+          ? (t.scheme === "light" ? "Встроенная светлая тема панели Шептуна." : "Встроенная тёмная тема панели Шептуна.")
           : "Установлена на колонке."),
       });
     }
@@ -580,7 +580,7 @@
 {:else}
   <header class="ph">
     <h1>Темы</h1>
-    <p class="sub">Бесплатные темы оформления для панели YaJarvis. Ставятся в одно нажатие.</p>
+    <p class="sub">Бесплатные темы оформления для панели Шептуна. Ставятся в одно нажатие.</p>
   </header>
 
   <section class="sec">
@@ -686,7 +686,7 @@
             <small>{theme.description || "Без описания"}</small>
             <small class="cat-meta">
               {[
-                theme.author || "YaJarvis",
+                theme.author || "Шептун",
                 typeof theme.stars === "number" ? `★ ${theme.stars}` : "",
                 theme.has_bg ? "обои" : "",
                 theme.has_custom_css ? "CSS" : "",
@@ -744,7 +744,7 @@
             {[
               galleryTheme.scheme === "light" ? "светлая" : "тёмная",
               galleryTheme.builtin ? "встроенная" : galleryTheme.official ? "официальная" : "сообщество",
-              galleryTheme.author || "YaJarvis",
+              galleryTheme.author || "Шептун",
               typeof galleryTheme.stars === "number" ? `★ ${galleryTheme.stars}` : "",
             ].filter(Boolean).join(" · ")}
           </small>

@@ -298,7 +298,7 @@
 <header class="ph ph-row">
   <div>
     <h1>Консоль</h1>
-    <p class="sub">{ssh ? "SSH на этой колонке" : `Терминал колонки · ${metaShell || "/bin/sh"} · права службы YaJarvis`}</p>
+    <p class="sub">{ssh ? "SSH на этой колонке" : `Терминал колонки · ${metaShell || "/bin/sh"} · права службы Шептуна`}</p>
   </div>
 </header>
 

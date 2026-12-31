@@ -431,7 +431,7 @@
       <span class="pm-ic">{@html svg("home")}</span>
       <div class="pm-b">
         <h2>Подключите Home Assistant</h2>
-        <p>Управление домом — отдельный плагин. Он поставится из каталога YaJarvis за пару секунд, дальше останется указать адрес и токен.</p>
+        <p>Управление домом — отдельный плагин. Он поставится из каталога Шептуна за пару секунд, дальше останется указать адрес и токен.</p>
         {#if pluginError}<p class="pm-err">{pluginError}</p>{/if}
         <div class="row">
           <button type="button" class="btn primary" disabled={installing} onclick={installHa}>{installing ? "Устанавливаю…" : "Установить плагин Home Assistant"}</button>

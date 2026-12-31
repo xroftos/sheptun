@@ -28,7 +28,7 @@
     const header = response.headers.get("Content-Disposition") || "";
     const match = header.match(/filename="?([^";\s]+)"?/i);
     if (match?.[1]) return match[1];
-    return `yajarvis-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+    return `sheptun-backup-${new Date().toISOString().slice(0, 10)}.zip`;
   }
 
   async function downloadBackup() {

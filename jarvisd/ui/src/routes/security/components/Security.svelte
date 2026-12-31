@@ -121,10 +121,10 @@
     </div>
     <div class="f">
       <label for="sec-github">Проект на GitHub</label>
-      <a id="sec-github" class="btn" href="https://github.com/newfpv/YaJarvis" target="_blank" rel="noopener noreferrer">
+      <a id="sec-github" class="btn" href="https://github.com/xroftos/sheptun" target="_blank" rel="noopener noreferrer">
         Поставить звезду {@html icon("ext")}
       </a>
-      <small>Исходный код, обсуждения и новые релизы YaJarvis.</small>
+      <small>Исходный код, обсуждения и новые релизы Шептуна.</small>
     </div>
   </div>
 </section>
@@ -185,7 +185,7 @@
       <div class="f">
         <label for="https-cert">Сертификат</label>
         <span class="ctl">
-          <a id="https-cert" class="btn" href="/api/security/https/cert" download="yajarvis-panel.crt">Скачать (.crt)</a>
+          <a id="https-cert" class="btn" href="/api/security/https/cert" download="sheptun-panel.crt">Скачать (.crt)</a>
           <button class="btn ghost" type="button" disabled={httpsBusy} onclick={rotateHttpsCert}>Перевыпустить</button>
         </span>
       </div>
