@@ -2199,6 +2199,8 @@ impl Engine {
                 let mut double_talk = voice_input::DoubleTalkDetector::default();
                 let mut own_voice = voice_input::OwnVoice::default();
                 let mut barge_gain_until = None;
+                // Капсула: до какого мгновения не слушать слово после собственного ответа.
+                let mut wake_quiet_until: Option<Instant> = None;
                 let mut withheld = voice_input::Withheld::default();
                 // Как у Алисы: слово ищем и в шумоочищенном канале BNR (телевизор, вытяжка — ему не помеха).
                 let bnr_wake = !e.data.join("no-bnr-wake").exists();
@@ -2381,7 +2383,18 @@ impl Engine {
                         }
                     }
                     if busy || live.is_some() {
-                        e.leds.hear(peak(&raw) / 9000.0);
+                        // Станции: пик речи ~9000. Капсула: AGC фронтенда держит
+                        // даже шум комнаты в пик ~19000, пик речи ~25000 — пик почти
+                        // не отличает речь от фона. Меряем RMS с вычетом шумового пола
+                        // (фон ~1800, речь ~3000-9000).
+                        let heard = if crate::audio::capsule() {
+                            let sum: f64 = raw.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+                            let rms = (sum / raw.len().max(1) as f64).sqrt();
+                            ((rms - 1800.0) / 5500.0).clamp(0.0, 1.0).powf(0.8)
+                        } else {
+                            peak(&raw) / 9000.0
+                        };
+                        e.leds.hear(heard);
                     }
                     // В словаре команд Миди есть «продолжи», но нет «продолжай».
                     // Пока секундомер на паузе, короткие реплики проверяет местная RNNT.
@@ -2452,6 +2465,20 @@ impl Engine {
                         s.has_profile_wake("yandex"),
                     ));
                     let enabled = e.store.wake_enabled() && !e.recording_word.load(Ordering::Acquire);
+                    // VK Капсула: AEC не видит наш вывод, эхо собственного ответа
+                    // возвращается в микрофон почти без ослабления — KWS слышит
+                    // «Джарвис» в собственном ответе и перезапускает разговор петлёй.
+                    // Пока звучит ответ (и короткий хвост после), слово не слушаем:
+                    // перебить ответ можно голосом (double-talk) или после паузы.
+                    let mut wake_quiet_until = wake_quiet_until;
+                    if crate::audio::capsule() && (e.player.playing() || e.saying.load(Ordering::Acquire)) {
+                        wake_quiet_until = Some(Instant::now() + Duration::from_millis(800));
+                    }
+                    let enabled = if wake_quiet_until.is_some_and(|until| Instant::now() < until) {
+                        false
+                    } else {
+                        enabled
+                    };
                     let want_local = enabled && standalone;
                     if let Some(a) = e.alice_wake.get() {
                         if want_local && want_alice_spotter {
@@ -2774,7 +2801,11 @@ impl Engine {
                                             if e.human_speaking() { ", детектор речи" } else { "" }
                                         );
                                         let now = Instant::now();
-                                        if vad && !human && !music {
+                                        // Порог собственного голоса учим и без детектора речи
+                                        // (на капсуле VAD недоступен): был ли это человек, уточнит
+                                        // расшифровка в own_voice::Guard::watch — там слова человека
+                                        // снимают ложный обрыв и стирают выученный порог.
+                                        if !human && !music {
                                             own_voice.stopped(now, double_talk.loudest() / (gain * own_scale()));
                                         }
                                         live.dialog().heard_input(now);

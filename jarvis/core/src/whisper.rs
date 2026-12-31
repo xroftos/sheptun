@@ -189,17 +189,24 @@ impl Name {
     const WORTH: f32 = 0.12;
     /// В усиленном канале уверенность выше у всех слов.
     const LIFTED: f32 = 0.6;
+
+    /// VK Капсула: AGC фронтенда держит шум почти в полной шкале, и фоновый
+    /// шум/шипение доходят до ~0,19 (замер на живой колонке) — впритык к станционному
+    /// порогу 0,26. Порог шёпота там строже; настоящий шёпот AGC усиливает
+    /// сильнее шипения, поэтому распознаётся по-прежнему.
+    fn enough() -> f32 { if crate::audio::capsule() { 0.34 } else { Self::ENOUGH } }
+    fn lifted() -> f32 { if crate::audio::capsule() { 0.75 } else { Self::LIFTED } }
     /// Ниже этого имя могло и послышаться.
     pub const SURE: f32 = 0.5;
 
     /// Уверенность по двум каналам, приведённая к основному.
     pub fn sure(main: f32, lifted: f32) -> f32 {
-        main.max(lifted * Self::ENOUGH / Self::LIFTED)
+        main.max(lifted * Self::enough() / Self::lifted())
     }
 
     /// Пора проверить запись: уверенности для шёпота хватает. Не чаще раза в 100 мс.
     pub fn heard(&mut self, now: Instant, prob: f32) -> bool {
-        if prob < Self::ENOUGH || self.checked.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(100)) {
+        if prob < Self::enough() || self.checked.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(100)) {
             return false;
         }
         self.checked = Some(now);

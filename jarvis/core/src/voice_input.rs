@@ -87,14 +87,27 @@ impl OwnVoice {
     const FAINT: f64 = 60.0;
     /// Порог 0.11.8 до усиления: без детектора речи колонка не чувствительнее, чем была.
     const BEFORE: f64 = 115.0;
+
+    /// Потолок выученного порога. На VK Капсуле AEC не видит наш вывод (мы играем мимо
+    /// стокового пути), эхо собственного голоса растёт с громкостью колонки без предела
+    /// (замеры: при громкости 7-8 пик 13 000+, масштабированный уровень 50-80 тыс.).
+    /// Любой конечный потолок там снова включит самоперебивание — даём порогу
+    /// дорасти до реального эха; scale() при этом следит и за громкостью, и за
+    /// усилением микрофона, так что на тихой громкости перебить голосом можно.
+    fn top_limit() -> f64 {
+        if crate::audio::capsule() { 1_000_000.0 } else { Self::TOP }
+    }
     /// Детектор речи находит человека не позже чем через 1,2 с, расшифровка приходит ещё позже.
     const VAD_WAIT: Duration = Duration::from_millis(1500);
     const WORDS_WAIT: Duration = Duration::from_millis(2500);
 
     /// Во сколько раз обрывки сильнее замеренных при этом усилении микрофона и громкости.
     /// Без детектора речи громкость порог не поднимает, иначе громкий ответ будет не перебить.
+    /// VK Капсула — исключение: у неё эхо растёт с громкостью (AEC не видит наш вывод),
+    /// и если порог не поднимется вместе с громкостью, каждый громкий ответ перебивает
+    /// сам себя; перебить голосом на громкости можно настолько, насколько голос громче эха.
     pub(super) fn scale(mic_db: i64, volume: f64, vad: bool) -> f64 {
-        let volume = if vad { volume } else { volume.min(Self::VOLUME) };
+        let volume = if vad || crate::audio::capsule() { volume } else { volume.min(Self::VOLUME) };
         let db = (mic_db - Self::MIC_DB) as f64 + crate::speakervol::voice_louder_db(volume, Self::VOLUME);
         10f64.powf(db / 20.0)
     }
@@ -134,7 +147,7 @@ impl OwnVoice {
             self.stopped = None;
         } else if passed >= Self::WORDS_WAIT {
             self.stopped = None;
-            let level = (level * 1.5).min(Self::TOP);
+            let level = (level * 1.5).min(Self::top_limit());
             if level > self.learned {
                 self.learned = level;
                 return Some(level);
