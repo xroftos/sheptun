@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/sheptun-mascot.png" width="110" alt="Шептун — талисман">
+<img src="assets/sheptun-mascot.png" width="200" alt="Шептун — талисман">
 
 # Шептун
 
@@ -99,11 +99,11 @@ adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
      1) положите QR-картинку в docs/img/donate-qr.png
      2) подставьте ссылку в href ниже -->
 
-<a href="ВСТАВЬТЕ_ССЫЛКУ_ДОНАТА">
+<a href="https://pay.cloudtips.ru/p/3384ceee">
   <img src="docs/img/donate-qr.png" width="200" alt="QR-код: поддержать Шептуна">
 </a>
 
-**Пусти Шептуна — поддержи Шептуна.** 🪄
+**Пусти Шептуна — поддержи проект.** 🪄
 
 </div>
 
