@@ -65,8 +65,26 @@ adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 # он не встаёт — watchdog не кормится, и железо сбрасывает колонку через
 # несколько минут.
 echo ">> ставлю автозапуск: затеняю штатный S98selfcheck.sh (хук Джарвиса) ..."
+# Хук готовим локально и дописываем файлом: printf через adb shell теряет
+# экранирование, и хук молча не вставал.
+hook="$stage/S98selfcheck.hook"
+cat > "$hook" <<EOF
+
+# VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).
+ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
+start_jarvis() {
+  [ -x $D/jarvisd.sh ] || return 0
+  i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
+  sleep 5; $D/jarvisd.sh boot
+}
+case "\$1" in
+  start) start_jarvis & ;;
+  stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;
+esac
+EOF
+adb push "$hook" /data/local/tmp/S98hook >/dev/null
 adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
-adb shell "printf '\n# VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).\nready() { netstat -tnp 2>/dev/null | grep -q \"ESTABLISHED.*voice-agent\"; }\nstart_jarvis() {\n  [ -x $D/jarvisd.sh ] || return 0\n  i=0; while [ \\\\$i -lt 25 ] && ! ready; do sleep 2; i=\\\\$((i+1)); done\n  sleep 5; $D/jarvisd.sh boot\n}\ncase \"\\\$1\" in\n  start) start_jarvis & ;;\n  stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;\nesac\n' >> $OVER/etc/init.d/S98selfcheck.sh"
+adb shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
 adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
 # Старый механизм больше не нужен (и не работал): убираем, чтобы не было двойного запуска.
 adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
