@@ -22,7 +22,7 @@ command -v unzip >/dev/null 2>&1 || miss "нет unzip (apt install unzip)"
 # если устройств много — выбираем капсулу по маркеру /data/overlay/upper.
 pick_device() {
     if [ -n "${ANDROID_SERIAL:-}" ]; then
-        ADB="adb -s $ANDROID_SERIAL"
+        SERIAL="$ANDROID_SERIAL"
         return
     fi
     devs=$(adb devices </dev/null 2>/dev/null | sed 1d | grep -w device | cut -f1) || devs=""
@@ -47,7 +47,7 @@ pick_device() {
     ncap=$(printf '%s' "$caps" | grep -c .)
     if [ "$ncap" -eq 1 ]; then
         found=$(printf '%s' "$caps")
-        ADB="adb -s $found"
+        SERIAL="$found"
         echo "Капсула найдена: $found"
         return
     fi
@@ -65,7 +65,7 @@ $list
     echo "Найдено несколько устройств:"
     i=1
     for s in $list; do
-        model=$(adb -s "$s" shell 'getprop ro.product.model' </dev/null 2>/dev/null | tr -d '\r')
+        model=$(adb -s "$s" shell 'cat /sys/firmware/devicetree/base/model 2>/dev/null' </dev/null 2>/dev/null | tr -d '\r\000')
         echo "  $i) $s ${model:+($model)}"
         i=$((i+1))
     done
@@ -77,11 +77,19 @@ $list
     fi
     picked=$(printf '%s\n' $list | sed -n "${choice}p")
     [ -n "$picked" ] || miss "нет устройства с номером $choice"
-    ADB="adb -s $picked"
+    SERIAL="$picked"
     echo "Выбрано: $picked"
 }
 pick_device
-# ---------- далее везде "$ADB" вместо adb ----------
+# ---------- обёртка: POSIX sh не бьёт переменную с пробелами на слова ----------
+SERIAL=""
+adbx() {
+    if [ -n "$SERIAL" ]; then
+        adb -s "$SERIAL" "$@" </dev/null
+    else
+        adb "$@" </dev/null
+    fi
+}
 
 # ---------- скачиваем сборку ----------
 stage="$(mktemp -d)"
@@ -113,9 +121,9 @@ OVER=/data/overlay/upper
 
 # ---------- файлы ----------
 echo ">> ставлю файлы в $D …"
-"$ADB" shell "mkdir -p $D $OVER/etc/init.d" </dev/null
-"$ADB" push "$stage/files/." "$D/"
-"$ADB" shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh" </dev/null
+adbx shell "mkdir -p $D $OVER/etc/init.d"
+adbx push "$stage/files/." "$D/"
+adbx shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 
 # ---------- автозапуск (хук в затенённом штатном S98selfcheck.sh) ----------
 # rcS перечисляет /etc/init.d/S??* один раз до pivot overlay — файла только
@@ -140,13 +148,13 @@ case "\$1" in
   stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;
 esac
 EOF
-"$ADB" push "$hook" /data/local/tmp/S98hook >/dev/null
-"$ADB" shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh" </dev/null
-"$ADB" shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook" </dev/null
-"$ADB" shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh" </dev/null
-"$ADB" shell "rm -f $OVER/etc/init.d/S98jarvisd" </dev/null
+adbx push "$hook" /data/local/tmp/S98hook >/dev/null
+adbx shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+adbx shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
+adbx shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+adbx shell "rm -f $OVER/etc/init.d/S98jarvisd"
 # ext2 без журнала: перед любой перезагрузкой — sync.
-"$ADB" shell sync </dev/null
+adbx shell sync
 
 echo
 echo "Установлено:"
