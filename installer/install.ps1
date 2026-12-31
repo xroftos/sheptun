@@ -1,24 +1,84 @@
-# Шептун для VK Капсулы — установка в одну строку (Windows, PowerShell):
-#   irm https://github.com/__REPO__/releases/latest/download/install.ps1 | iex
-# Downloads, verifies and runs the installer. The installer uses Android Platform Tools.
+# Установка Шептуна (sheptun) на VK Капсулу — Windows, напрямую через adb.
+# Без веб-мастера: скачивает архив релиза, распаковывает и заливает на колонку.
+# Одной строкой:
+#   irm https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.ps1 | iex
+# Предусловия: джейлбрейк capsula-jb (root adb), adb по сети на колонке (порт 5555),
+# на компьютере — adb в PATH (Android Platform Tools).
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$repo = if ($env:JARVIS_REPO) { $env:JARVIS_REPO } else { '__REPO__' }
-if (-not [Environment]::Is64BitOperatingSystem) { Write-Error 'Установщику Шептуна нужен 64-битный Windows'; return }
-$name = 'SheptunSetup-windows-amd64.exe'
-$base = "https://github.com/$repo/releases/latest/download"
-$dir = Join-Path $env:TEMP ('SheptunSetup-' + [Guid]::NewGuid().ToString('N'))
+
+$repo = if ($env:JARVIS_REPO) { $env:JARVIS_REPO } else { 'xroftos/sheptun' }
+$zipName = 'sheptun-capsule-arm64.zip'
+
+function Fail($msg) { Write-Host "ОШИБКА: $msg" -ForegroundColor Red; exit 1 }
+
+if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
+    Fail "нет adb. Установите Android Platform Tools и добавьте adb.exe в PATH: https://developer.android.com/tools/releases/platform-tools"
+}
+
+# ---------- колонка видна и отвечает? ----------
+$state = & adb get-state 2>$null
+if ($LASTEXITCODE -ne 0 -or $state -ne 'device') {
+    Fail "adb не видит колонку (состояние: '$state'). Подключитесь: adb connect <IP-капсулы>:5555 (или USB-кабелем)"
+}
+
+# ---------- скачиваем сборку ----------
+$dir = Join-Path $env:TEMP ('sheptun-install-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$exe = Join-Path $dir $name
+Write-Host "Скачиваю сборку Шептуна из Releases ($repo)…"
+$zip = Join-Path $dir $zipName
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Write-Host "Скачиваю установщик Шептуна из $repo ..."
-Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $exe
-$sumsFile = Join-Path $dir 'SHA256SUMS'
-Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sumsFile
-$pattern = '^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($name) + '\s*$'
-$lines = @(Get-Content $sumsFile | Where-Object { $_ -match $pattern })
-if ($lines.Count -ne 1) { throw 'Missing or ambiguous installer checksum' }
-$want = ($lines[0] -split '\s+')[0]
-if ($want -ine (Get-FileHash -Algorithm SHA256 $exe).Hash) { throw 'Installer checksum mismatch' }
-Write-Host 'Starting the installer - a page will open in your browser.'
-Start-Process -FilePath $exe
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$repo/releases/latest/download/$zipName" -OutFile $zip
+Expand-Archive -Path $zip -DestinationPath (Join-Path $dir 'files') -Force
+if (-not (Test-Path (Join-Path $dir 'files\jarvisd'))) { Fail "в архиве нет jarvisd" }
+
+$D = '/data/opt/jarvisd'
+$OVER = '/data/overlay/upper'
+
+# ---------- файлы ----------
+Write-Host ">> ставлю файлы в $D …"
+& adb shell "mkdir -p $D $OVER/etc/init.d"
+if ($LASTEXITCODE -ne 0) { Fail "не создались каталоги (root adb есть?)" }
+& adb push "$dir\files\." "$D/"
+if ($LASTEXITCODE -ne 0) { Fail "не залились файлы" }
+& adb shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
+
+# ---------- автозапуск (хук в затенённом штатном S98selfcheck.sh) ----------
+Write-Host ">> ставлю автозапуск (ждёт готовности Маруси + 2 мин) …"
+$hookLocal = Join-Path $dir 'S98selfcheck.hook'
+$hook = @"
+
+# sheptun: автозапуск Джарвиса (хук в затенённом штатном скрипте).
+ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
+start_jarvis() {
+  [ -x $D/jarvisd.sh ] || return 0
+  i=0; while [ `$i -lt 25 ] && ! ready; do sleep 2; i=`$((i+1)); done
+  # Ещё 2 минуты: websocket Маруси появляется раньше, чем pulseaudio завершает
+  # инициализацию аудио; если взять микрофон раньше, его поток застревает и
+  # микрофон молчит до следующей перезагрузки.
+  sleep 120; $D/jarvisd.sh boot
+}
+case "`$1" in
+  start) start_jarvis & ;;
+  stop)  [ -x $D/jarvisd.sh ] && $D/jarvisd.sh stop ;;
+esac
+"@
+[IO.File]::WriteAllText($hookLocal, $hook.Replace("`r`n", "`n"))
+& adb push $hookLocal /data/local/tmp/S98hook | Out-Null
+& adb shell "cp /rom/etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh 2>/dev/null || cp /etc/init.d/S98selfcheck.sh $OVER/etc/init.d/S98selfcheck.sh"
+& adb shell "cat /data/local/tmp/S98hook >> $OVER/etc/init.d/S98selfcheck.sh && rm -f /data/local/tmp/S98hook"
+& adb shell "chmod 755 $OVER/etc/init.d/S98selfcheck.sh"
+& adb shell "rm -f $OVER/etc/init.d/S98jarvisd"
+& adb shell 'sync'
+
+Write-Host ''
+Write-Host 'Установлено:'
+Write-Host "  файлы Джарвиса : $D"
+Write-Host "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, работает с перезагрузкой)"
+Write-Host ''
+Write-Host 'Первый запуск (ручной):'
+Write-Host "  adb shell '$D/jarvisd.sh start'"
+Write-Host "  adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
+Write-Host ''
+Write-Host "Откат/удаление: adb shell '$D/jarvisd.sh uninstall'"
+Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue

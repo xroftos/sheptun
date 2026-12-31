@@ -58,10 +58,10 @@
 
 Проверить связь с капсулой: `adb connect <IP-капсулы>:5555 && adb shell id`.
 
-Установка в одну строку (скачает установщик из Releases, найдёт капсулу, поставит файлы и автозапуск):
+Установка в одну строку (скачает архив из Releases и поставит всё через adb — файлы и автозапуск):
 
 ```sh
-curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.sh | sh
 ```
 
 Или из репозитория: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh capsule/install-to-capsule.sh`.
@@ -80,15 +80,10 @@ curl -fsSL https://github.com/xroftos/sheptun/releases/latest/download/install.s
 
 ### Установка — Windows
 
-Скачайте `SheptunSetup-windows-amd64.exe` из [Releases](https://github.com/xroftos/sheptun/releases) —
-установщик откроет локальную веб-страницу с пошаговым мастером и развернёт Шептуна.
-Перед запуском: установите [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)
-(`adb.exe` в `PATH`) и включите на капсуле adb по сети (порт 5555).
-
-Или одной строкой в PowerShell:
+Одной строкой в PowerShell (поставит всё через adb, без веб-мастера):
 
 ```powershell
-irm https://github.com/xroftos/sheptun/releases/latest/download/install.ps1 | iex
+irm https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.ps1 | iex
 ```
 
 > **Примечание:** после включения питания колонки Шептун поднимается сам
