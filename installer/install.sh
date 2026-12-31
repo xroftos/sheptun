@@ -80,7 +80,6 @@ $list
     SERIAL="$picked"
     echo "Выбрано: $picked"
 }
-pick_device
 # ---------- обёртка: POSIX sh не бьёт переменную с пробелами на слова ----------
 SERIAL=""
 adbx() {
@@ -90,6 +89,7 @@ adbx() {
         adb "$@" </dev/null
     fi
 }
+pick_device
 
 # ---------- скачиваем сборку ----------
 stage="$(mktemp -d)"
