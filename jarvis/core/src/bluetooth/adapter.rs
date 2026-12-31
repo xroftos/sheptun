@@ -161,7 +161,23 @@ fn set_flag(name: &str, value: bool, fallback: &str) {
     }
 }
 
+/// В unit-тестах нет шины D-Bus: каждый dbus-send тянет свой таймаут, и тесты,
+/// проверяющие сам факт выполнения команды («включи блютуз»), не укладываются
+/// в бюджет. Тестам достаточно отказа — мгновенного и детерминированного.
+#[cfg(test)]
+fn unavailable_in_tests() -> Option<Result<String, String>> {
+    Some(Err("Bluetooth недоступен в тестах".into()))
+}
+#[cfg(not(test))]
+fn unavailable_in_tests() -> Option<Result<String, String>> {
+    None
+}
+
 pub fn enable_pairing(alias: Option<&str>) -> Result<String, String> {
+    if let Some(r) = unavailable_in_tests() {
+        let _ = alias;
+        return r;
+    }
     #[cfg(unix)]
     {
         let mut opened = PAIRING.lock().unwrap();
@@ -226,6 +242,9 @@ fn power_off() -> Result<String, String> {
 }
 
 pub fn disable() -> Result<String, String> {
+    if let Some(r) = unavailable_in_tests() {
+        return r;
+    }
     #[cfg(unix)]
     {
         let mut opened = PAIRING.lock().unwrap();
