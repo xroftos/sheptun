@@ -156,13 +156,38 @@ adbx shell "rm -f $OVER/etc/init.d/S98jarvisd"
 # ext2 без журнала: перед любой перезагрузкой — sync.
 adbx shell sync
 
+# ---------- первый запуск: сам, но не мешая Марусе ----------
+# Колонка включена давно (>= 4 мин) — звук Маруси уже инициализирован, стартуем сразу.
+# Только что включена — ждём её websocket + 2 минуты выдержки, как автозапуск при
+# загрузке: если взять микрофон раньше, поток pulseaudio застревает и микрофон
+# молчит до перезагрузки.
+cat > "$stage/firststart.sh" <<'FSEOF'
+#!/bin/sh
+D=/data/opt/jarvisd
+[ -x "$D/jarvisd.sh" ] || exit 0
+[ -f "$D/disabled" ] && exit 0
+up=$(cut -d. -f1 /proc/uptime)
+if [ "$up" -ge 240 ]; then
+    exec "$D/jarvisd.sh" start
+fi
+i=0
+while [ "$i" -lt 25 ] && ! netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; do
+    sleep 2; i=$((i+1))
+done
+sleep 120
+exec "$D/jarvisd.sh" start
+FSEOF
+adbx push "$stage/firststart.sh" /tmp/sheptun-firststart.sh >/dev/null
+adbx shell 'chmod 755 /tmp/sheptun-firststart.sh && nohup /tmp/sheptun-firststart.sh >/dev/null 2>&1 &'
+
 echo
 echo "Установлено:"
 echo "  файлы Джарвиса : $D"
 echo "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, работает с перезагрузкой)"
 echo
-echo "Первый запуск (ручной):"
-echo "  adb shell '$D/jarvisd.sh start'"
-echo "  adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
+echo "Джарвис запускается сам:"
+echo "  колонка давно включена — уже стартует;"
+echo "  только что включена — через ~2.5 минуты (не мешаем Марусе инициализировать звук)."
+echo "Услышите «Джарвис на связи» — готов. Логи: adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
 echo
 echo "Откат/удаление: adb shell '$D/jarvisd.sh uninstall'"

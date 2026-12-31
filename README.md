@@ -92,8 +92,17 @@ irm https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.ps1
 
 ### Ручная установка через adb (запасной вариант)
 
-Если однострочник не сработал, всё то же самое делается руками —
-скачать архив из [Releases](https://github.com/xroftos/sheptun/releases), распаковать и залить.
+Если однострочник не сработал, всё то же самое делается руками в четыре шага:
+**скачать → распаковать → подключиться → залить**.
+
+**Шаг 1. Скачать архив сборки:**
+
+Прямая ссылка (кликабельна в браузере):
+<https://github.com/xroftos/sheptun/releases/latest/download/sheptun-capsule-arm64.zip>
+
+Все сборки: <https://github.com/xroftos/sheptun/releases>
+
+**Шаг 2–4. Распаковать и залить по adb:**
 
 **Linux / macOS:**
 
