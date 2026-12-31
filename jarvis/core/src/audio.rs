@@ -680,7 +680,14 @@ impl Player {
         if bt_pcm.is_none() { crate::dmix::free_abandoned(); }
         let bypass = if bt_pcm.is_none() && self.mini1_pcm.is_none() {
             if role != crate::bluetooth::AudioRole::Cue { crate::speakervol::duck_before_voice(); }
-            crate::speakervol::duck_gain().zip(crate::speakervol::bypass_pcm())
+            if capsule() {
+                // Капсула: Master — не регулятор (−2,12…0 дБ), настоящая громкость — PA-синк.
+                // Играем напрямую в dmix «playback», уровень синка применяем программно — всегда,
+                // а не только при приглушении, иначе голос не следовал бы за громкостью колонки.
+                crate::speakervol::capsule_voice_gain().zip(crate::speakervol::bypass_pcm())
+            } else {
+                crate::speakervol::duck_gain().zip(crate::speakervol::bypass_pcm())
+            }
         } else {
             None
         };

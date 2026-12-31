@@ -18,10 +18,14 @@ use std::{
 // Cucumber output levels in dB relative to step 10. Level zero is always mute.
 const MIDI_DB: [f64;11] = [31.8,33.9,36.2,39.9,44.4,49.4,54.1,59.2,64.0,68.9,73.6];
 const MINI1_MASTER_PCT: [i64; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+/// VK Капсула: уровень 0..10 линейно в проценты синка PulseAudio — как в приложении Маруси.
+const CAPSULE_SINK_PCT: [i64; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 fn volume_table() -> &'static [i64;11] {
     static TABLE: std::sync::OnceLock<[i64;11]> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        if std::path::Path::new("/sys/class/leds/cucumber:white:clock-a1").exists() {
+        if crate::audio::capsule() {
+            CAPSULE_SINK_PCT
+        } else if std::path::Path::new("/sys/class/leds/cucumber:white:clock-a1").exists() {
             std::array::from_fn(|i| if i==0 {0} else {softvol_pct(MIDI_DB[i]-MIDI_DB[10])})
         } else if crate::mini1::supported() {
             MINI1_MASTER_PCT
@@ -778,10 +782,96 @@ fn run_amixer(tail: &[&str]) -> Result<std::process::Output, String> {
     }
 }
 
+// --- VK Капсула: громкость живёт в PulseAudio, а не в ALSA Master ---
+// Master капсулы (softvol на «default») — всего −2,12…0 дБ, три ступени: это не регулятор,
+// и «5%» на нём звучат почти на полную. Настоящая громкость — синк PulseAudio «master»
+// (приложение Маруси крутит именно его; PA-синки: master → awsm → alsa_playback → dmix).
+// Поэтому на капсуле все «операции с Master» идут в дефолтный PA-синк через pactl,
+// а голос Джарвиса играет мимо PA напрямую в dmix «playback» с программным множителем
+// текущего уровня синка (механика та же, что у приглушения музыки на станциях).
+
+/// Каталог среды PA в системе: /tmp/pulse-*/native (PA капсулы работает от пользователя pulse).
+pub(crate) fn pulse_runtime_dir() -> Option<std::path::PathBuf> {
+    std::fs::read_dir("/tmp")
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("pulse-"))
+                && p.join("native").exists()
+        })
+}
+
+fn pactl_cmd(args: &[&str]) -> Command {
+    let mut cmd = Command::new(if Path::new("/usr/bin/pactl").is_file() { "/usr/bin/pactl" } else { "pactl" });
+    if let Some(dir) = pulse_runtime_dir() {
+        cmd.env("PULSE_RUNTIME_PATH", dir);
+    }
+    cmd.args(args);
+    cmd
+}
+
+/// Громкость дефолтного синка в процентах 0..100.
+fn sink_percent() -> Option<i64> {
+    let out = pactl_cmd(&["get-sink-volume", "@DEFAULT_SINK@"]).output().ok()?;
+    let s = String::from_utf8_lossy(&out.stdout);
+    let i = s.find('/')?;
+    let rest = &s[i + 1..];
+    let j = rest.find('%')?;
+    rest[..j].trim().parse().ok()
+}
+
+fn sink_set_percent(pct: i64) -> Result<i64, String> {
+    let pct = pct.clamp(0, 100);
+    let out = pactl_cmd(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{pct}%")])
+        .output()
+        .map_err(|e| format!("pactl: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let detail: String = err.trim().chars().take(120).collect();
+        return Err(if detail.is_empty() { format!("pactl: код {}", out.status) } else { format!("pactl: {detail}") });
+    }
+    sink_percent().ok_or_else(|| "pactl: синк не ответил громкостью".into())
+}
+
+fn sink_mute(mute: bool) -> Result<(), String> {
+    let out = pactl_cmd(&["set-sink-mute", "@DEFAULT_SINK@", if mute { "1" } else { "0" }])
+        .output()
+        .map_err(|e| format!("pactl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("pactl: код {}", out.status));
+    }
+    Ok(())
+}
+
+/// Децибелы процента синка: шкала PulseAudio кубическая, дБ = 60·log10(pct/100).
+fn sink_db(pct: i64) -> f64 {
+    if pct <= 0 { return -600.0; }
+    60.0 * (pct as f64 / 100.0).log10()
+}
+
+/// Одна команда «в Master» на капсуле: «55%», «mute», «unmute».
+fn capsule_set(arg: &str) -> Result<i64, String> {
+    if arg == "mute" {
+        return sink_mute(true).map(|()| 0);
+    }
+    if arg == "unmute" {
+        return sink_mute(false).map(|()| 0);
+    }
+    let pct = arg
+        .strip_suffix('%')
+        .and_then(|v| v.parse::<i64>().ok())
+        .ok_or_else(|| format!("непонятная команда громкости: {arg}"))?;
+    sink_set_percent(pct)
+}
+
 /// Регулятор Master в процентах.
 fn master_percent() -> Option<i64> {
     if crate::mini1::has_master() {
         return crate::mini1::master(None).ok().map(crate::mini1::pct);
+    }
+    if crate::audio::capsule() {
+        return sink_percent();
     }
     // -c 0 — сразу карта колонки: без него amixer разбирает весь конфиг ALSA и во время музыки думает 2+ с
     let out = run_amixer(&["sget", "Master"]).ok()?;
@@ -796,6 +886,10 @@ fn master_percent() -> Option<i64> {
 fn master_state() -> Option<(i64, Option<f64>)> {
     if crate::mini1::has_master() {
         return crate::mini1::master(None).ok().map(|s| (crate::mini1::pct(s), None));
+    }
+    if crate::audio::capsule() {
+        let pct = sink_percent()?;
+        return Some((pct, Some(sink_db(pct))));
     }
     let out = run_amixer(&["sget", "Master"]).ok()?;
     parse_master(&String::from_utf8_lossy(&out.stdout))
@@ -866,10 +960,33 @@ pub fn duck_before_voice() {
 }
 
 /// PCM мимо регулятора Master, если «default» на колонке — softvol над другим PCM.
+/// У капсулы «Master» — не регулятор: голос всегда играет напрямую в dmix «playback»
+/// (plug — моно→стерео для dmix 48 кГц), а уровень синка PA применяется программно.
 pub fn bypass_pcm() -> Option<&'static str> {
     static PCM: OnceLock<Option<String>> = OnceLock::new();
-    PCM.get_or_init(|| softvol_slave(&std::fs::read_to_string("/etc/asound.conf").unwrap_or_default()))
-        .as_deref()
+    PCM.get_or_init(|| {
+        if crate::audio::capsule() {
+            return Some("plug:playback".into());
+        }
+        softvol_slave(&std::fs::read_to_string("/etc/asound.conf").unwrap_or_default())
+    })
+    .as_deref()
+}
+
+/// Множитель голоса Джарвиса на капсуле: играем мимо PA-синка (прямо в dmix), поэтому
+/// уровень синка применяем сами. Музыка приглушена — голос на прежнем (додаковый) уровне,
+/// как на станциях; PA недоступен — играем по последнему выставленному уровню.
+pub fn capsule_voice_gain() -> Option<f64> {
+    if let Some(gain) = duck_gain() {
+        return Some(gain);
+    }
+    if let Some((pct, db)) = master_state() {
+        let db = db.unwrap_or_else(|| sink_db(pct));
+        return Some(10f64.powf(db / 20.0));
+    }
+    // PA недоступен: играем по последнему выставленному уровню
+    let level = speaker_volume().unwrap_or(5) as f64;
+    Some((level / 10.0).powi(3))
 }
 
 fn pcm_block<'a>(conf: &'a str, name: &str) -> Option<&'a str> {
@@ -916,6 +1033,11 @@ fn softvol_min_db(conf: &str) -> f64 {
 
 /// Процент Master, который тише нынешнего на `depth` дБ. Шаг шкалы считаем по самой колонке.
 fn ducked_pct(pct: i64, db: f64, min_db: f64, depth: f64) -> i64 {
+    if crate::audio::capsule() {
+        // Шкала PulseAudio кубическая: дБ = 60·log10(pct/100), шаг в процентах непостоянен.
+        let ducked = pct as f64 * 10f64.powf(-depth / 60.0);
+        return ducked.round().max(1.0) as i64;
+    }
     let step = (db - min_db) / pct.max(1) as f64;
     if step <= 0.0 { return pct; }
     ((pct as f64 - depth / step).round() as i64).max(1)
@@ -1091,6 +1213,9 @@ fn amixer_set_read(value: &str) -> Result<Option<i64>, String> {
     if crate::mini1::has_master() {
         return mini1_set_arg(value).map(|s| Some(crate::mini1::pct(s)));
     }
+    if crate::audio::capsule() {
+        return capsule_set(value).map(Some);
+    }
     let out = run_amixer(&["sset", "Master", value])?;
     Ok(parse_master(&String::from_utf8_lossy(&out.stdout)).map(|(pct, _)| pct))
 }
@@ -1099,6 +1224,10 @@ fn amixer_set(args: &[&str]) -> Result<(), String> {
     if crate::mini1::has_master() {
         let arg = args.first().copied().ok_or("пустая команда громкости")?;
         return mini1_set_arg(arg).map(|_| ());
+    }
+    if crate::audio::capsule() {
+        let arg = args.first().copied().ok_or("пустая команда громкости")?;
+        return capsule_set(arg).map(|_| ());
     }
     let mut full = Vec::with_capacity(2 + args.len());
     full.extend_from_slice(&["sset", "Master"]);
@@ -1247,8 +1376,15 @@ pub fn hardware_status() -> serde_json::Value {
     } else {
         master_percent()
     };
+    let backend = if mini1 {
+        "mini1-pcm"
+    } else if crate::audio::capsule() {
+        "pulse"
+    } else {
+        "amixer"
+    };
     serde_json::json!({
-        "backend": if mini1 { "mini1-pcm" } else { "amixer" },
+        "backend": backend,
         "mini1_supported": crate::mini1::supported(),
         "mini1_step": mini1_step,
         "master_pct": master_pct,

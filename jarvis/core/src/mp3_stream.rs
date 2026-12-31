@@ -444,6 +444,21 @@ fn output_for_device(helper: Option<&Path>, bt_pcm: Option<&str>) -> tokio::proc
             command
         }
         (None, None) => {
+            // VK Капсула: «default» — это softvol Master всего −2,12…0 дБ, не регулятор,
+            // и музыка через него играла бы всегда почти на полную. Играем как Маруся:
+            // через дефолтный PA-синк (awsm-кроссовер), громкость следует синку.
+            if crate::audio::capsule()
+                && let Some(dir) = crate::speakervol::pulse_runtime_dir()
+            {
+                let paplay = if Path::new("/usr/bin/paplay").exists() { "/usr/bin/paplay" } else { "paplay" };
+                let mut command = tokio::process::Command::new(paplay);
+                command.env("PULSE_RUNTIME_PATH", dir);
+                command.args([
+                    "--raw", "--format=s16le", "--rate=48000", "--channels=2",
+                    "--latency-msec=200", "--stream-name=jarvis-music",
+                ]);
+                return command;
+            }
             let aplay = if Path::new("/usr/bin/aplay").exists() {
                 "/usr/bin/aplay"
             } else {
