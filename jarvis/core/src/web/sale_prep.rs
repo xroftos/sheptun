@@ -274,6 +274,27 @@ fn is_adb_marker(name: &str) -> bool {
     name.starts_with("activate_adb") || name.starts_with("activate_network")
 }
 
+/// Каталог штатного ассистента: у станций — аккаунт Алисы в /data/quasar,
+/// на капсуле — аккаунт Маруси в /data/voice-agent (сертификат устройства сохраняем).
+pub(crate) fn stock_assistant_dir() -> &'static Path {
+    if crate::audio::capsule() {
+        Path::new("/data/voice-agent")
+    } else {
+        Path::new("/data/quasar")
+    }
+}
+
+/// Файлы штатного ассистента, которые остаются при перепривязке: маркеры adb
+/// и (на капсуле) идентичность устройства — заводские сертификаты voice-agent.
+fn is_stock_preserved(name: &str) -> bool {
+    is_adb_marker(name)
+        || (crate::audio::capsule()
+            && matches!(
+                name,
+                "client_cert.pem" | "client_private_key.pem" | "device_settings.json"
+            ))
+}
+
 pub(crate) fn wipe_alice_state(quasar_dir: &Path) -> (usize, Vec<String>) {
     let mut removed = 0usize;
     let mut errors = Vec::new();
@@ -283,7 +304,7 @@ pub(crate) fn wipe_alice_state(quasar_dir: &Path) -> (usize, Vec<String>) {
 
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if is_adb_marker(&name) {
+        if is_stock_preserved(&name) {
             continue;
         }
         if name == "data" {
@@ -345,14 +366,20 @@ pub(crate) fn wipe_dhcpcd_leases(dhcpcd_dir: &Path) -> (usize, Vec<String>) {
 
 #[cfg(target_os = "linux")]
 async fn stop_quasar_daemons() {
-    for proc_name in ["quasar_launcher2", "maind"] {
+    // Капсула: штатный ассистент — voice-agent, его и останавливаем перед очисткой.
+    let names: &[&str] = if crate::audio::capsule() {
+        &["voice-agent"]
+    } else {
+        &["quasar_launcher2", "maind"]
+    };
+    for proc_name in names {
         let _ = tokio::process::Command::new("pkill")
             .args(["-TERM", proc_name])
             .status()
             .await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-    for proc_name in ["quasar_launcher2", "maind"] {
+    for proc_name in names {
         let _ = tokio::process::Command::new("pkill")
             .args(["-KILL", proc_name])
             .status()
@@ -499,7 +526,7 @@ pub(crate) async fn execute_sale_prep(
                 run_sale_wipes(
                     &data_dir,
                     &opts,
-                    Path::new("/data/quasar"),
+                    stock_assistant_dir(),
                     Path::new("/data/bluez_data"),
                     &wpa_conf,
                     Path::new("/var/db/dhcpcd"),
@@ -585,7 +612,7 @@ pub(crate) async fn execute_alice_rebind(
             let report = tokio::task::spawn_blocking(move || {
                 run_alice_rebind_wipes(
                     &data_dir,
-                    Path::new("/data/quasar"),
+                    stock_assistant_dir(),
                     Path::new("/data/bluez_data"),
                     &wpa_conf,
                     Path::new("/var/db/dhcpcd"),

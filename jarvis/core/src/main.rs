@@ -723,7 +723,9 @@ async fn run(f: Flags, store: settings::Store) {
             move || vqe_ctl::is_standalone_vqe() || st.alice_wake_channels());
     }
     #[cfg(unix)]
-    alice::watch_mic(mic.clone());
+    if alice::supported() {
+        alice::watch_mic(mic.clone());
+    }
     if let Err(e) = wake_profiles::bind_selected(&f.data, &store) {
         log::warn!("Не удалось назначить слово активации ассистенту: {e}");
     }

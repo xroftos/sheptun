@@ -1014,7 +1014,7 @@ impl Tools {
         }
         let alice_home = self.use_ch("alice");
         let alice_music = self.store.with(|s| s.alice_music_enabled());
-        if !self.store.with(|s| s.standalone_no_alice) && (alice_home || alice_music) {
+        if !self.store.with(|s| s.standalone_no_alice) && crate::alice::supported() && (alice_home || alice_music) {
             let mut alice_tool = def("alice_command");
             if !alice_home {
                 alice_tool["description"] = Value::String(
@@ -1358,6 +1358,7 @@ impl Tools {
             }
             let queue = a.get("queue").and_then(Value::as_bool) == Some(true);
             if source.is_none() && account.is_none() && !queue
+                && crate::alice::supported()
                 && self.store.with(|s| s.music_source.trim() == "alice" && s.alice_music_enabled())
                 && alice_plays_by_default(&self.host.music_providers(), &normalized, user_text.as_deref())
             {
@@ -1700,6 +1701,7 @@ impl Tools {
             };
         }
         if name == "alice_command"
+            && crate::alice::supported()
             && !self.store.with(|s| s.standalone_no_alice)
             && (self.use_ch("alice") || self.store.with(|s| s.alice_music_enabled()))
         {

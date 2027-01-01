@@ -357,10 +357,13 @@
     if (hw.vqe?.fallback_raw) return { cls: "kvWarn", text: "Резервный RAW (без шумоподавления)" };
     if (hw.mic?.muted) return { cls: "kvWarn", text: "Микрофон отключён кнопкой" };
     if (hw.mic?.online === false) return { cls: "kvBad", text: "Поток микрофона неактивен" };
+    if (hw.model === "capsule") return { cls: "kvOk", text: "Микрофон активен, в норме" };
     return { cls: "kvOk", text: "VQE активен, микрофоны в норме" };
   });
 
   let bridgeStatus = $derived.by(() => {
+    // Капсула: микрофон свой, из ALSA — моста к штатному ассистенту нет.
+    if (hw?.model === "capsule" || (!hw && snap?.speaker?.model_id === "capsule")) return "Микрофон напрямую (ALSA)";
     if (!hw) return snap?.settings?.standalone_no_alice ? "Без Маруси (автономно)" : "AliceBridge";
     if (hw.no_alice) return "Без Маруси (автономный режим)";
     return hw.alice_running === false ? "AliceBridge · Маруся остановлена" : "AliceBridge · штатная Маруся активна";

@@ -1,5 +1,6 @@
 <script module>
-  const sources = [
+  // «Маруся» (журнал maind) есть только на станциях Яндекса — на капсуле её нет.
+  const allSources = [
     ["jarvis", "Джарвис"],
     ["alice", "Маруся"],
     ["media", "Звук и музыка"],
@@ -13,7 +14,7 @@
   import { api, copyText, icon, toast } from "#helpers/core.js";
   import { parseLogLine } from "#helpers/logs.js";
   import { getPanel } from "#state/panelContext.js";
-  import { showGate } from "#state/panelState.js";
+  import { showGate, speaker as panelStore } from "#state/panelState.js";
   import styles from "./Logs.module.css";
 
   let source = $state(preferences.source);
@@ -35,6 +36,11 @@
   let finished = $state(false);
   let sampleTimer, sampleController;
   const { onPoll } = getPanel();
+  const sources = $derived(
+    $panelStore?.speaker?.model_id === "capsule"
+      ? allSources.filter(([id]) => id !== "alice")
+      : allSources,
+  );
 
   onMount(() => {
     const unsubscribe = onPoll(refresh);

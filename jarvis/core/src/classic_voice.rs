@@ -805,7 +805,7 @@ impl Classic {
                         if self.dialog.user_turns()==1 { self.dialog.request_close(); }
                     }
                     return Ok(());
-                } else if let Some(cmd) = (!context.settings.standalone_no_alice)
+                } else if let Some(cmd) = (!context.settings.standalone_no_alice && crate::alice::supported())
                     .then(|| crate::fastcmd::alice_skill_for_opts(
                         command,
                         crate::music::allow_alice_music(

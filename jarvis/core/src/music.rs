@@ -943,7 +943,7 @@ impl Music {
             let main = self.active_provider_id().filter(|id| *id == preferred && self.state().paused);
             return self.transport_with_source(host, main.as_deref(), "resume", Value::Null).await;
         }
-        if preferred == "alice" {
+        if preferred == "alice" && crate::alice::supported() {
             tokio::task::spawn_blocking(|| crate::alice::text("включи музыку", true))
                 .await
                 .map_err(|e| format!("Алиса недоступна: {e}"))??;

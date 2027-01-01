@@ -11,6 +11,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+/// Есть ли на этой колонке штатная Алиса с локальным каналом Quasar.
+/// На VK Капсуле штатный ассистент — Маруся, у неё нет локального приёма команд:
+/// все переходы «передать штатному ассистенту» там выключены, всё делаем сами.
+pub fn supported() -> bool {
+    !crate::audio::capsule()
+}
+
 fn varint(mut v: u64, b: &mut Vec<u8>) {
     while v >= 0x80 {
         b.push(v as u8 | 0x80);

@@ -2903,7 +2903,9 @@ impl Engine {
                 }
             })
             .expect("поток движка");
-        self.watch_alice();
+        if alice::supported() {
+            self.watch_alice();
+        }
     }
 
     /// Системное сообщение колонки: сразу локальный сигнал (без сети и ключей — подтверждение есть всегда),
@@ -2916,6 +2918,7 @@ impl Engine {
         }
         log::info!("системное сообщение: {text}");
         if !alice_text.is_empty()
+            && alice::supported()
             && let Err(e) = alice::text(alice_text, false)
         {
             log::info!("системное сообщение: Алиса недоступна: {e}");
@@ -4000,7 +4003,7 @@ impl Engine {
             st.misheard = whispered && source == "слово" && prob < crate::whisper::Name::SURE;
         }
         // хвост перед срабатыванием: фразу часто начинают говорить сразу за «Джарвис»
-        if by_word && source == "слово" && !self.store.with(|s| s.standalone_no_alice) {
+        if by_word && source == "слово" && alice::supported() && !self.store.with(|s| s.standalone_no_alice) {
             // Alice may still be listening for a follow-up after answering.
             // End only her dialog, never send a general stop to the music player.
             // The old "cancel and clear queue" request paused her music on every wake.
@@ -5278,9 +5281,14 @@ impl Engine {
                 }
                 engine.leds.set_alice_active(Some(Instant::now() + Duration::from_secs(15)));
                 log::info!("диагностика Алисой: «{phrase}»");
-                if let Err(err) = alice::vocalize(&phrase, Duration::from_secs(15), || {
-                    engine.speech_epoch.load(Ordering::SeqCst) != epoch || engine.talking()
-                }) {
+                let outcome = if alice::supported() {
+                    alice::vocalize(&phrase, Duration::from_secs(15), || {
+                        engine.speech_epoch.load(Ordering::SeqCst) != epoch || engine.talking()
+                    })
+                } else {
+                    Err("нет штатного канала (капсула)".into())
+                };
+                if let Err(err) = outcome {
                     log::info!("диагностика Алисой недоступна ({err}) — локальный сигнал");
                     if engine.speech_epoch.load(Ordering::SeqCst) == epoch && !engine.talking() {
                         engine.earcon(false);
@@ -6924,9 +6932,9 @@ impl Engine {
             }
             return HandleResult::DoneSay(r.answer);
         }
-        if !s_snap.standalone_no_alice {
+        if !s_snap.standalone_no_alice && alice::supported() {
             // таймеры, будильники, напоминания, музыка — умеет только штатная Алиса; команды умного дома
-            // отдаём ей, если так выбрано в настройках
+            // отдаём ей, если так выбрано в настройках. На капсуле этого канала нет — берём всё на себя.
             let schedule = fastcmd::alice_schedule(&cmd);
             let mut to_alice = fastcmd::alice_skill_for_opts(
                 &cmd,

@@ -21,14 +21,18 @@
   ];
 
   const languages = [["ru", "Русский"], ["en", "English"], ["uk", "Українська"], ["kk", "Қазақша"], ["", "Определять самому"]];
-  const services = [
-    ["alice", "Маруся", "Команды умного дома выполняет Маруся", () => true],
-    ["yandexmusic", "Яндекс Музыка", "Музыку включает Маруся. Выключено — YouTube", () => true],
-    ["smartlife", "Smart Life", "Напрямую по домашней сети — быстрее всего", (state) => state.smartlife?.signed_in],
-    ["xiaomi", "Xiaomi Home", "Через облако Xiaomi: пылесос, увлажнитель, лампы Mi Home", (state) => state.xiaomi?.signed_in],
-    ["yandex", "Яндекс Умный дом", "Сам Джарвис через API Яндекса, без Маруси — нужен токен", (state) => !!state.keys?.yandex],
-    ["homeassistant", "Home Assistant", "Ваш сервер Home Assistant", (state) => state.home_assistant?.configured],
-  ];
+  // Капсула: у Маруси нет локального канала команд — «передавать ей» нечего, опции скрыты.
+  const isCapsule = $derived(state.speaker?.model_id === "capsule");
+  const services = $derived(
+    [
+      ["alice", "Маруся", "Команды умного дома выполняет Маруся", () => !isCapsule],
+      ["yandexmusic", "Яндекс Музыка", "Музыку включает Маруся. Выключено — YouTube", () => !isCapsule],
+      ["smartlife", "Smart Life", "Напрямую по домашней сети — быстрее всего", (state) => state.smartlife?.signed_in],
+      ["xiaomi", "Xiaomi Home", "Через облако Xiaomi: пылесос, увлажнитель, лампы Mi Home", (state) => state.xiaomi?.signed_in],
+      ["yandex", "Яндекс Умный дом", "Сам Джарвис через API Яндекса, без Маруси — нужен токен", (state) => !!state.keys?.yandex],
+      ["homeassistant", "Home Assistant", "Ваш сервер Home Assistant", (state) => state.home_assistant?.configured],
+    ].filter((s) => s[3](state) !== false),
+  );
 
   const ranges = [
     {
@@ -391,22 +395,24 @@
 {/snippet}
 
 {#snippet standaloneFields()}
-  {@render toggle("Режим без Маруси", "standalone_no_alice", !!settings.standalone_no_alice,
-    saveNoAlice,
-    "Таймеры, громкость, Bluetooth и умный дом — у Джарвиса. Переключается сразу; если микрофоны или часы не подхватятся, перезагрузите колонку.")}
-  {#if state.standalone?.reboot_required}
-    <div class="f">
-      <label for="speaker-reboot">{settings.standalone_no_alice ? "Маруся ещё работает" : "Маруся ещё не вернулась"}</label>
-      <button id="speaker-reboot" type="button" class="btn" disabled={rebooting} onclick={rebootSpeaker}>
-        {rebooting ? "Перезагружаю…" : "Перезагрузить"}
-      </button>
-      <small>Если через минуту ничего не изменилось, перезагрузите колонку.</small>
-    </div>
-  {/if}
-  {#if settings.standalone_no_alice && state.standalone?.alice_running === false && !state.speaker?.mic && !state.speaker?.muted}
-    <p class="muted">Маруся выключена. Микрофон пока не передаёт звук. Джарвис пробует восстановить захват. Подробности в разделе «Логи».</p>
-  {:else if state.standalone?.vqe_fallback_raw}
-    <p class="muted">Микрофон работает в резервном режиме без штатного VQE/шумоподавления — на громкой музыке распознавание может ухудшаться.</p>
+  {#if !isCapsule}
+    {@render toggle("Режим без Маруси", "standalone_no_alice", !!settings.standalone_no_alice,
+      saveNoAlice,
+      "Таймеры, громкость, Bluetooth и умный дом — у Джарвиса. Переключается сразу; если микрофоны или часы не подхватятся, перезагрузите колонку.")}
+    {#if state.standalone?.reboot_required}
+      <div class="f">
+        <label for="speaker-reboot">{settings.standalone_no_alice ? "Маруся ещё работает" : "Маруся ещё не вернулась"}</label>
+        <button id="speaker-reboot" type="button" class="btn" disabled={rebooting} onclick={rebootSpeaker}>
+          {rebooting ? "Перезагружаю…" : "Перезагрузить"}
+        </button>
+        <small>Если через минуту ничего не изменилось, перезагрузите колонку.</small>
+      </div>
+    {/if}
+    {#if settings.standalone_no_alice && state.standalone?.alice_running === false && !state.speaker?.mic && !state.speaker?.muted}
+      <p class="muted">Маруся выключена. Микрофон пока не передаёт звук. Джарвис пробует восстановить захват. Подробности в разделе «Логи».</p>
+    {:else if state.standalone?.vqe_fallback_raw}
+      <p class="muted">Микрофон работает в резервном режиме без штатного VQE/шумоподавления — на громкой музыке распознавание может ухудшаться.</p>
+    {/if}
   {/if}
 
   {#if !settings.standalone_no_alice}
@@ -647,13 +653,13 @@
       <option value="off">Выключена</option><option value="voice">Только голос</option><option value="speaker">Вся колонка</option>
     </select>
   </div>
-  {#if (state.music_providers || []).length + (!settings.standalone_no_alice ? 1 : 0) > 1 || settings.music_source === "alice"}
+  {#if (state.music_providers || []).length + (!settings.standalone_no_alice && !isCapsule ? 1 : 0) > 1 || (settings.music_source === "alice" && !isCapsule)}
   <div class="f">
     <label for="music-source">Основной источник музыки</label>
     <select id="music-source" value={settings.standalone_no_alice && settings.music_source === "alice" ? "" : (settings.music_source || "")} disabled={pending.has("music_source")}
       onchange={e=>{const v=e.currentTarget.value; void save("music_source",()=>({music_source:v}),"Источник музыки сохранён").then(()=>musicData())}}>
       <option value="">Автоматически</option>
-      {#if !settings.standalone_no_alice}<option value="alice">Маруся (VK Музыка)</option>{/if}
+      {#if !settings.standalone_no_alice && !isCapsule}<option value="alice">Маруся (VK Музыка)</option>{/if}
       {#each state.music_providers as p (p.id)}<option value={p.id}>{p.name}{p.ready ? "" : " (не подключено)"}</option>{/each}
     </select>
   </div>

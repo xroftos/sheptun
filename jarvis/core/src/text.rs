@@ -191,6 +191,7 @@ impl Engine {
                 return Ok(r.answer);
             }
             if !s.standalone_no_alice
+                && crate::alice::supported()
                 && let Some(command) = fastcmd::alice_skill_for_opts(
                     command,
                     crate::music::allow_alice_music(&self.host.music_providers(), s.alice_music_enabled(), command),
