@@ -282,9 +282,9 @@ def main():
                 h = random.choice(hard)  # кусок, на котором колонка сработала зря (до 3 с, слово было бы в конце)
                 x = np.concatenate([noise.take(max(0, CLIP - len(h))) * 0.5, h])[-CLIP:]
                 x, y = augment_real(x, noise), 0
-            elif r < 0.65:
+            elif r < 0.65 and tr_look:
                 x, y = augment_real(random.choice(tr_look), noise), 0
-            elif r < 0.77:
+            elif r < 0.77 and syn_neg:
                 x, y = augment_synth(random.choice(syn_neg), noise), 0
             else:
                 i = random.randint(0, len(bg_tr) - CLIP - 1)

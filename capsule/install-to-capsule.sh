@@ -1,13 +1,14 @@
 #!/bin/sh
-# Развёртывание Шептуна (sheptun) на VK Капсулу через adb.
-# Предусловия: джейлбрейк capsula-jb (root adb) и собранный стейдж (capsule/build-capsule.sh).
+# Развёртывание Шептуна (sheptun) на VK Капсулу через adb — СЛУЖЕБНЫЙ путь разработки:
+# залить на колонку локальную сборку (capsule/build-capsule.sh) или релиз без веб-мастера.
+# Установка для пользователей — только installer/install.sh (Linux/macOS) и install.ps1 (Windows).
 # Если локальной сборки нет — готовый бинарник скачается из Releases сам.
 # Запуск из корня репозитория:  sh capsule/install-to-capsule.sh [путь-к-stage]
 set -eu
 cd "$(dirname "$0")/.."
 stage=${1:-build/capsule/stage}
 # Какой релиз ставить (в his download-URL тег надёжнее, чем latest: CDN обновляется с задержкой).
-: "${TAG:=v0.2.1}"
+: "${TAG:=v0.2.2}"
 REL=https://github.com/xroftos/sheptun/releases/download/$TAG/sheptun-capsule-arm64.zip
 
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
@@ -70,7 +71,7 @@ echo ">> ставлю автозапуск: затеняю штатный S98sel
 hook="$stage/S98selfcheck.hook"
 cat > "$hook" <<EOF
 
-# VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).
+# Шептун: автозапуск Джарвиса (хук в затенённом штатном скрипте).
 ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
 # Маруся закончила инициализацию аудио: pulseaudio открыл аппаратный микрофон
 # (state: RUNNING в /proc/asound/card0/pcm0c/sub0). Раньше нельзя: наш поток

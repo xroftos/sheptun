@@ -20,7 +20,9 @@ adb shell 'flac -d -f -o /tmp/02.wav /usr/share/voice-agent/02_ready.flac && pap
 
 ## Фаза 1 — живой диалог
 
-Установка: `sh capsule/install-to-capsule.sh` (файлы → `/data/opt/jarvisd`, S98 → overlay).
+Установка: `sh installer/install.sh` (файлы → `/data/opt/jarvisd`, автозапуск — хук в S98selfcheck).
+Пользовательский путь — только installer/*.sh|ps1; `capsule/install-to-capsule.sh` — дев-инструмент
+для локальных сборок.
 
 **1. Запуск вручную и первый лог:**
 

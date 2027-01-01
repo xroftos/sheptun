@@ -1,5 +1,32 @@
 # Third-party components
 
+## Исходные проекты, на которых стоит Шептун
+
+Шептун — самостоятельный порт, но его фундамент — два открытых проекта. Без них его бы не было.
+
+- **[newfpv/YaJarvis](https://github.com/newfpv/YaJarvis)** (MIT) — кодовая база ассистента
+  целиком: Rust-ядро `jarvis/core` (диалог, звук, плеер, веб-панель, плагины),
+  `jarvis/dsp` (DSP и слово активации), station-runtime, сборка aarch64-musl и
+  система обновлений. Порты на капсулу — `single_plugin`-микрофон, громкость через
+  PulseAudio, LED и автозапуск — написаны поверх этого ядра. Вики:
+  <https://docs.neewfpv.com/yajarvis/>; авторы и контрибьюторы — в
+  [CREDITS.md](CREDITS.md) апстрима.
+- **[LibreCapsula](https://github.com/librecapsula)** — исследования и инструменты
+  сообщества по капсульному железу: вики
+  ([librecapsula.github.io](https://librecapsula.github.io/)) — карта разделов флеша,
+  SoC RK3308, цепочка загрузки и аудиотракт капсулы, на которых основан весь план
+  портирования; userspace-джейлбрейк
+  [capsula-userspace-jailbreak](https://github.com/librecapsula/capsula-userspace-jailbreak)
+  (MIT) — root-доступ (`capsula-jb`), которым Шептун ставится на колонку, и
+  [librerd](https://github.com/librecapsula/librerd) (GPL-3.0, применяется отдельно
+  от Шептуна) — полный readback флеша для бэкапов. Их документация и инструментарий
+  переиспользованы как есть; код джейлбрейка не входит в состав Шептуна.
+
+Ни один из этих проектов не связан с Шептуном и не отвечает за него; ошибки порта —
+на стороне Шептуна.
+
+---
+
 The panel's visual design was inspired by **dimap's [yapanel](https://github.com/dimap/yapanel-web)** (MIT, copyright 2026 dimap). The attribution remains in `jarvisd/ui/src/app.css`; its license is preserved in `LICENSES/yapanel-LICENSE`. See [CREDITS.md](CREDITS.md) for the authors and technical references used throughout the project.
 
 - Lucide icons — ISC, https://github.com/lucide-icons/lucide; license preserved in `LICENSES/Lucide-LICENSE`.

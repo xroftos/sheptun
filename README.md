@@ -64,9 +64,11 @@
 curl -fsSL https://raw.githubusercontent.com/xroftos/sheptun/main/installer/install.sh | sh
 ```
 
-Или из репозитория: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh capsule/install-to-capsule.sh`.
+Или тем же скриптом из клона: `git clone https://github.com/xroftos/sheptun.git && cd sheptun && sh installer/install.sh`.
 
 Скрипт ставит всё напрямую через adb: файлы, автозапуск, права — без веб-мастера.
+(`capsule/install-to-capsule.sh` — служебный путь для разработки и локальных сборок,
+не для установки.)
 
 Логи: `adb shell 'tail -f /tmp/jarvisd/jarvisd.log'`.
 
@@ -147,7 +149,7 @@ adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
 а автозапуск получите, доустановив скриптом в один слой поверх.
 
 Несколько устройств в adb? Выберите капсулу: `adb devices`, затем добавляйте
-`-s <serial>` к каждой команде, например `adb -s 192.168.1.106:5555 shell id`.
+`-s <serial>` к каждой команде, например `adb -s <IP-капсулы>:5555 shell id`.
 
 ## Планы развития
 
