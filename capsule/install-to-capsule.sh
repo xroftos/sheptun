@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 stage=${1:-build/capsule/stage}
 # Какой релиз ставить (в his download-URL тег надёжнее, чем latest: CDN обновляется с задержкой).
-: "${TAG:=v0.2.2}"
+: "${TAG:=v0.2.3}"
 REL=https://github.com/xroftos/sheptun/releases/download/$TAG/sheptun-capsule-arm64.zip
 
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
