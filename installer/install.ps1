@@ -107,14 +107,49 @@ esac
 & $ADB shell "rm -f $OVER/etc/init.d/S98jarvisd"
 & $ADB shell 'sync'
 
+# ---------- первый запуск: сам, но не мешая Марусе (как в install.sh) ----------
+$firstLocal = Join-Path $dir 'firststart.sh'
+$first = @'
+#!/bin/sh
+D=/data/opt/jarvisd
+[ -x "$D/jarvisd.sh" ] || exit 0
+[ -f "$D/disabled" ] && exit 0
+up=$(cut -d. -f1 /proc/uptime)
+if [ "$up" -ge 240 ]; then
+    exec "$D/jarvisd.sh" start
+fi
+if [ -f "$D/no-alice" ]; then
+    i=0
+    while [ "$i" -lt 15 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
+        sleep 2; i=$((i+1))
+    done
+    sleep 2
+    exec "$D/jarvisd.sh" start
+fi
+i=0
+while [ "$i" -lt 25 ] && ! netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; do
+    sleep 2; i=$((i+1))
+done
+i=0
+while [ "$i" -lt 15 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
+    sleep 2; i=$((i+1))
+done
+sleep 5
+exec "$D/jarvisd.sh" start
+'@
+[IO.File]::WriteAllText($firstLocal, $first.Replace("`r`n", "`n"))
+& $ADB push $firstLocal /tmp/sheptun-firststart.sh | Out-Null
+& $ADB shell 'chmod 755 /tmp/sheptun-firststart.sh && nohup /tmp/sheptun-firststart.sh >/dev/null 2>&1 &'
+
 Write-Host ''
 Write-Host 'Установлено:'
 Write-Host "  файлы Джарвиса : $D"
 Write-Host "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, работает с перезагрузкой)"
 Write-Host ''
-Write-Host 'Первый запуск (ручной):'
-Write-Host "  adb shell '$D/jarvisd.sh start'"
-Write-Host "  adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
+Write-Host 'Джарвис запускается сам:'
+Write-Host '  колонка давно включена — уже стартует;'
+Write-Host '  только что включена — через ~1-1.5 минуты (ждём готовности аудио Маруси).'
+Write-Host "Услышите «Джарвис на связи» — готов. Логи: adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
 Write-Host ''
 Write-Host "Откат/удаление: adb shell '$D/jarvisd.sh uninstall'"
 Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue

@@ -830,7 +830,9 @@ pub(crate) struct PluginOutput {
 }
 
 struct Speaker {
-    device: String,
+    /// Some: внешний PCM-выход (Bluetooth A2DP); None: собственный вывод ядра
+    /// (капсула: PA-синк, за которым следует ползунок громкости).
+    device: Option<String>,
     /// None: the stream has ended and the speaker plays out the rest.
     pipe: Option<crate::mp3_stream::Pipe>,
     output: crate::mp3_stream::Output,
@@ -838,16 +840,17 @@ struct Speaker {
 
 impl PluginOutput {
     /// Play on the Bluetooth speaker together with the voice. The pipe paces the plugin.
-    async fn play(&mut self, device: &str, pcm: &[u8]) -> Result<(), String> {
-        if self.speaker.as_ref().is_none_or(|s| s.device != device || s.pipe.is_none()) {
+    /// `device: None` — играть самому ядру через свой громкостной вывод (`output_for_device`).
+    async fn play(&mut self, device: Option<&str>, pcm: &[u8]) -> Result<(), String> {
+        if self.speaker.as_ref().is_none_or(|s| s.device.as_deref() != device || s.pipe.is_none()) {
             self.speaker = None;
-            let (pipe, output) = crate::mp3_stream::Output::open(None, Some(device))?;
-            self.speaker = Some(Speaker { device: device.into(), pipe: Some(pipe), output });
+            let (pipe, output) = crate::mp3_stream::Output::open(None, device)?;
+            self.speaker = Some(Speaker { device: device.map(str::to_owned), pipe: Some(pipe), output });
         }
         let Some(pipe) = self.speaker.as_mut().and_then(|s| s.pipe.as_mut()) else { return Ok(()) };
         let result = crate::mp3_stream::write_audio(pipe, pcm).await;
         if result.is_err() { self.speaker = None; }
-        result.map_err(|e| format!("Bluetooth: {e}"))
+        result.map_err(|e| format!("вывод звука: {e}"))
     }
 
     pub(crate) async fn route(slot: &mut Option<Self>, request: Value) -> Result<Value, String> {
@@ -859,7 +862,14 @@ impl PluginOutput {
         let mut local = Vec::new();
         let bt_device = crate::bluetooth::output_pcm_for(crate::bluetooth::AudioRole::Music);
         let mixer = bt_device.clone().filter(|pcm| crate::bluetooth::mix::mixes(pcm));
-        if mixer.is_none() && let Some(output) = slot {
+        // Капсула без внешних выходов: локальный PCM играет ядро через свой
+        // громкостной вывод (PA-синк). Ползунок управляет любым музыкальным
+        // плагином (music.pcm), плагину отдаём pcm:"" — он не держит свой aplay.
+        let core_sink = mixer.is_none()
+            && bt_device.is_none()
+            && crate::audio::capsule()
+            && crate::speakervol::pulse_runtime_dir().is_some();
+        if mixer.is_none() && !core_sink && let Some(output) = slot {
             output.speaker = None;
         }
         if raw.is_empty() {
@@ -869,9 +879,10 @@ impl PluginOutput {
                     lead.output(&mut local).await.map_err(|e| e.to_string())?;
                     drained = lead.queue.is_empty();
                 }
-                if let Some(device) = &mixer && output.speaker.is_some() {
+                let sink = mixer.as_deref().or(if core_sink { Some("") } else { None });
+                if let Some(device) = sink.filter(|_| output.speaker.is_some()) {
                     if !local.is_empty() {
-                        output.play(device, &std::mem::take(&mut local)).await?;
+                        output.play(if device.is_empty() { None } else { Some(device) }, &std::mem::take(&mut local)).await?;
                     }
                     if drained && let Some(speaker) = output.speaker.as_mut() {
                         speaker.pipe = None;
@@ -881,7 +892,7 @@ impl PluginOutput {
                 }
                 if drained { *slot = None; }
             }
-            if mixer.is_some() {
+            if mixer.is_some() || core_sink {
                 return Ok(json!({"active": slot.is_some(), "paced": true, "pcm": ""}));
             }
             let mut resp = json!({"active": slot.is_some(), "paced": true, "pcm": B64.encode(local)});
@@ -900,7 +911,7 @@ impl PluginOutput {
         if slot.is_none() {
             if let Some(lead) = lead_now {
                 *slot = Some(Self { lead: Some(lead), eq: MusicEq::new(), speaker: None });
-            } else if mixer.is_some() || crate::mp3_stream::eq_active() {
+            } else if mixer.is_some() || core_sink || crate::mp3_stream::eq_active() {
                 *slot = Some(Self { lead: None, eq: MusicEq::new(), speaker: None });
             }
         }
@@ -920,7 +931,11 @@ impl PluginOutput {
             false
         };
         if let Some(device) = &mixer {
-            if !local.is_empty() { output.play(device, &local).await?; }
+            if !local.is_empty() { output.play(Some(device), &local).await?; }
+            return Ok(json!({"active": true, "paced": true, "pcm": ""}));
+        }
+        if core_sink {
+            if !local.is_empty() { output.play(None, &local).await?; }
             return Ok(json!({"active": true, "paced": true, "pcm": ""}));
         }
         let mut resp = json!({"active": slot.is_some(), "paced": paced, "pcm": B64.encode(local)});

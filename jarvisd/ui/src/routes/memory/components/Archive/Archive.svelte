@@ -121,7 +121,7 @@
   </div>
   {#if turns.length}
     <div class={styles.turns} aria-busy={loading}>
-      {#each turns as turn, index (turn.n)}
+      {#each turns as turn, index (index)}
         {@const event = !turn.user && /^\[.*\]$/.test(turn.bot || "")}
         {#if turn.day && turns[index - 1]?.day !== turn.day}
           <div class={styles.day} role="heading" aria-level="3">{turn.day}</div>

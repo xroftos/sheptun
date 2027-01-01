@@ -37,6 +37,8 @@
   let provider = $derived(settings.provider || "");
   let available = $derived(settings.has || {});
   let modelProvider = $derived(available[provider] ? provider : settings.active);
+  // Сервер может прислать повторы версий: ключ {#each} обязан быть уникальным.
+  let modelVersions = $derived([...new Set(settings.models?.[modelProvider] || [])]);
 
   onMount(() => {
     loadMemory().catch((error) => {
@@ -264,7 +266,7 @@
           <div class="f">
             <label for="mem-model">Версия модели</label>
             <select id="mem-model" value={settings.active_model ?? ""} disabled={busy} onchange={changeVersion}>
-              {#each settings.models?.[modelProvider] || [] as model (model)}
+              {#each modelVersions as model (model)}
                 <option value={model}>{versionName(model)}</option>
               {/each}
             </select>

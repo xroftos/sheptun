@@ -21,6 +21,7 @@
   ];
 
   const languages = [["ru", "Русский"], ["en", "English"], ["uk", "Українська"], ["kk", "Қазақша"], ["", "Определять самому"]];
+  let state = $state.raw(S);
   // Капсула: у Маруси нет локального канала команд — «передавать ей» нечего, опции скрыты.
   const isCapsule = $derived(state.speaker?.model_id === "capsule");
   const services = $derived(
@@ -101,7 +102,6 @@
   const { signal } = controller;
   const pending = new SvelteSet();
   let writes = Promise.resolve();
-  let state = $state.raw(S);
   let rangesInEdit = $state({});
   let settings = $derived(state.settings);
   let word = $derived(settings.wake_word || "Джарвис");
