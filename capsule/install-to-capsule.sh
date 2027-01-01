@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 stage=${1:-build/capsule/stage}
 # Какой релиз ставить (в his download-URL тег надёжнее, чем latest: CDN обновляется с задержкой).
-: "${TAG:=v0.2.1}"
+: "${TAG:=v0.2.2}"
 REL=https://github.com/xroftos/sheptun/releases/download/$TAG/sheptun-capsule-arm64.zip
 
 miss() { echo "ОШИБКА: $1" >&2; exit 1; }
@@ -70,7 +70,7 @@ echo ">> ставлю автозапуск: затеняю штатный S98sel
 hook="$stage/S98selfcheck.hook"
 cat > "$hook" <<EOF
 
-# VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).
+# Шептун: автозапуск Джарвиса (хук в затенённом штатном скрипте).
 ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
