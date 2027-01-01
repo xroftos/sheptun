@@ -72,13 +72,15 @@ cat > "$hook" <<EOF
 
 # VkJarvice: автозапуск Джарвиса (хук в затенённом штатном скрипте).
 ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
+# Маруся закончила инициализацию аудио: pulseaudio открыл аппаратный микрофон
+# (state: RUNNING в /proc/asound/card0/pcm0c/sub0). Раньше нельзя: наш поток
+# застревал и микрофон молчал до перезагрузки.
+audio_ready() { grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
   i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
-  # Ещё 2 минуты: websocket Маруси появляется раньше, чем pulseaudio завершает
-  # инициализацию аудио; если взять микрофон раньше, его поток застревает и
-  # микрофон молчит (тихий сырой сигнал) до следующей перезагрузки.
-  sleep 120; $D/jarvisd.sh boot
+  i=0; while [ \$i -lt 30 ] && ! audio_ready; do sleep 2; i=\$((i+1)); done
+  sleep 10; $D/jarvisd.sh boot
 }
 case "\$1" in
   start) start_jarvis & ;;

@@ -138,7 +138,7 @@
 
 {:else if current?.[2] === "/security#reset"}
 <section class="sec">
-  <div class="sec-h"><h2>Подготовка к продаже</h2><p>Другой аккаунт Алисы или передача колонки новому владельцу.</p></div>
+  <div class="sec-h"><h2>Подготовка к продаже</h2><p>Другой аккаунт Маруси или передача колонки новому владельцу.</p></div>
   <div class="sec-b"><SalePrep /></div>
 </section>
 

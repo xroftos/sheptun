@@ -31,11 +31,11 @@ include!(concat!(env!("OUT_DIR"), "/ui_files.rs"));
 
 const REPO: &str = match option_env!("JARVIS_REPO") {
     Some(s) => s,
-    None => "newfpv/YaJarvis",
+    None => "xroftos/sheptun",
 };
-/// Организация автора: оттуда берём пакет, если основной репозиторий пропал. Форкам она не запасная.
-const MAIN_REPO: &str = "newfpv/YaJarvis";
-const SPARE_REPO: &str = "YaJarvis/YaJarvis";
+/// Основной репозиторий для скачивания пакета. Запасного у Шептуна нет:
+/// переход к исходному проекту убран.
+const MAIN_REPO: &str = "xroftos/sheptun";
 const VERSION: &str = match option_env!("JARVIS_VERSION") {
     Some(s) => s,
     None => "dev",
@@ -1121,8 +1121,9 @@ fn release_url(repo: &str) -> String {
 }
 
 /// Откуда брать пакет, если основной репозиторий удалён, перенесён или закрыт.
-fn spare_release(url: &str, code: u16) -> Option<String> {
-    (matches!(code, 404 | 410 | 451) && url == release_url(MAIN_REPO)).then(|| release_url(SPARE_REPO))
+/// У Шептуна запасного нет — всегда основной.
+fn spare_release(_url: &str, _code: u16) -> Option<String> {
+    None
 }
 
 async fn payload(app: &Setup, arch: &str) -> Result<Vec<u8>, String> {
@@ -1218,16 +1219,12 @@ mod address_tests {
     }
 
     #[test]
-    fn package_comes_from_the_organisation_only_when_the_repository_is_gone() {
-        let main = super::release_url("newfpv/YaJarvis");
-        for code in [404, 410, 451] {
-            assert_eq!(super::spare_release(&main, code), Some(super::release_url("YaJarvis/YaJarvis")));
+    fn package_has_no_fallback_anymore() {
+        // Запасной адрес исходного проекта убран: куда бы ни отвечал
+        // основной репозиторий, подмены не происходит.
+        for code in [200, 302, 403, 404, 410, 429, 451, 500] {
+            assert_eq!(super::spare_release(&super::release_url("newfpv/YaJarvis"), code), None, "{code}");
         }
-        for code in [200, 302, 403, 429, 500] {
-            assert_eq!(super::spare_release(&main, code), None, "{code}");
-        }
-        // Форк и свой адрес пакетов при проверках не подменяем.
-        assert_eq!(super::spare_release(&super::release_url("author/YaJarvis"), 404), None);
         assert_eq!(super::spare_release("http://127.0.0.1:8000", 404), None);
     }
 

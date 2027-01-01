@@ -393,7 +393,7 @@ async fn fetch_as_clients(
     url: &reqwest::Url,
     headers: Option<&SubHeaders>,
 ) -> Result<(Option<String>, ParsedSubscription), (bool, String)> {
-    let own = format!("YaJarvis/{}", crate::version());
+    let own = format!("Sheptun/{}", crate::version());
     let mut first: Option<String> = None;
     for agent in std::iter::once(own.as_str()).chain(SUB_CLIENT_AGENTS) {
         let client = build_client(tunnel, agent).map_err(|e| (false, e))?;

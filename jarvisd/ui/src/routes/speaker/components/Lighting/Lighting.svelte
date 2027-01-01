@@ -11,9 +11,9 @@
     ["cover_three", "3 цвета"],
     ["custom", "Свой"],
     ["rgb", "RGB"],
-    ["alice", "Как у Алисы"],
+    ["alice", "Как у Маруси"],
   ];
-  // Пресеты анимации спектра из прошивки Алисы.
+  // Пресеты анимации спектра из прошивки Маруси.
   const alicePresets = [
     ["ball", "Шар"],
     ["disco", "Диско"],
@@ -184,7 +184,7 @@
     <div class="f">
       <label for="led-lamp">{title}</label>
       <SettingSelect id="led-lamp" label={title} value={lamp === id} disabled={!!saving} onchange={(on) => setLamp(on ? id : null)} />
-      <small>Светит сверху, на индикаторе Алисы, пока не выключите. Во время разговора уступает ему место. Можно и голосом: «включи лава-лампу».</small>
+      <small>Светит сверху, на индикаторе Маруси, пока не выключите. Во время разговора уступает ему место. Можно и голосом: «включи лава-лампу».</small>
     </div>
   {:else if ownLamps.length}
     <div class="f">
@@ -269,7 +269,7 @@
               <SettingSelect id="led-style" label="Стиль анимаций" options={styleOptions.map(([key, title]) => [key, title, (key === "system" || key === "native") && !ledPatterns.available])} value={style} disabled={!!saving}
                 onchange={(id) => change("style", { style: id }, () => style = id)} />
               <small>
-                {#if style === "native"}Оригинальные анимации и цвета Алисы из прошивки.
+                {#if style === "native"}Оригинальные анимации и цвета Маруси из прошивки.
                 {:else}Собственная анимация Джарвиса в цвете выбранного ассистента.{/if}
               </small>
             </div>
@@ -308,7 +308,7 @@
               <SettingSelect id="led-music-mode" label="Цвет и режим" options={musicModes} value={musicMode} disabled={!!saving}
                 onchange={(id) => change("music_mode", { music_mode: id }, () => musicMode = id)} />
               <small>
-                {#if musicMode === "alice"}Анимации спектра из прошивки Алисы: её палитра и движения.
+                {#if musicMode === "alice"}Анимации спектра из прошивки Маруси: её палитра и движения.
                 {:else if musicMode === "rgb"}Бас загорается красным и оранжевым, середина — зелёным, высокие частоты — синим и фиолетовым. На ударах волна ускоряется.
                 {:else if musicMode === "custom"}Все капли одного выбранного цвета.
                 {:else if musicMode === "gradient"}Главный цвет обложки переливается близкими оттенками. На сильных ударах баса вспыхивают белые огоньки.
@@ -322,8 +322,8 @@
             </div>
             {#if musicMode === "alice"}
               <div class="f">
-                <label for="led-alice-preset">Анимация Алисы</label>
-                <SettingSelect id="led-alice-preset" label="Анимация Алисы" options={alicePresets} value={alicePreset} disabled={!!saving}
+                <label for="led-alice-preset">Анимация Маруси</label>
+                <SettingSelect id="led-alice-preset" label="Анимация Маруси" options={alicePresets} value={alicePreset} disabled={!!saving}
                   onchange={(id) => change("alice_preset", { alice_preset: id }, () => alicePreset = id)} />
               </div>
             {/if}

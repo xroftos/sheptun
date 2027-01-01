@@ -3,8 +3,6 @@ import { createSubscriber } from "svelte/reactivity";
 import { S, refreshRoute, reload, showGate } from "#state/panelState.js";
 // Веб-настройки Джарвиса на колонке. CSP запрещает inline-стили и обработчики.
 
-export const TELEGRAM_URL = "https://t.me/+xAN2r1SymYY5NTli";
-
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

@@ -1,6 +1,6 @@
 const services = new Map([
   ["умный дом (быстро)", "Выполнил сам"],
-  ["умный дом → Алиса", "Передал Марусе"],
+  ["умный дом → Маруся", "Передал Марусе"],
   ["стоп", "Остановлен"],
   ["ложное срабатывание", "Показалось, что позвали"],
 ]);
@@ -17,7 +17,7 @@ function dayLabel(date, today) {
 }
 
 function serviceText(turn, label) {
-  if (turn.route === "умный дом → Алиса" && turn.answer) return turn.answer.replace(/^передал/, "Передал");
+  if (turn.route === "умный дом → Маруся" && turn.answer) return turn.answer.replace(/^передал/, "Передал");
   return turn.answer && turn.answer !== "Готово." ? label + " · " + turn.answer : label;
 }
 

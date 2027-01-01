@@ -106,14 +106,16 @@ pub const DEFAULT_REPO: &str = match option_env!("JARVIS_REPO") {
 };
 
 /// Откуда официальные плагины: список в этом репозитории, сами плагины — в соседних у того же владельца.
-/// Не `DEFAULT_REPO`: у сборки из форка он свой, а репозитории плагинов есть только у автора.
+/// Не `DEFAULT_REPO`: у сторонней сборки он свой, а каталог плагинов — один.
 pub const PLUGINS_REPO: &str = match option_env!("JARVIS_PLUGINS_REPO") {
     Some(r) => r,
     None => "xroftos/sheptun",
 };
 
-/// Организация автора с теми же именами репозиториев. Туда идём, только если основной адрес пропал.
-pub const SPARE_OWNER: &str = "YaJarvis";
+/// Запасной владелец на случай пропажи основного репозитория. У Шептуна
+/// своего запасного нет: совпадает с основным, поэтому запасной адрес
+/// никогда не строится (fallback-переход к исходному проекту убран).
+pub const SPARE_OWNER: &str = "xroftos";
 
 pub fn version() -> &'static str {
     option_env!("JARVIS_VERSION").unwrap_or("dev")

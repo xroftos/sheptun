@@ -129,19 +129,21 @@ adbx shell "chmod 755 $D/jarvisd $D/jarvis-supervisor $D/jarvisd.sh"
 # rcS перечисляет /etc/init.d/S??* один раз до pivot overlay — файла только
 # в upperdir там нет. Поэтому затеняем штатный скрипт копией из /rom с хуком.
 # Хук готовим локально и дописываем файлом: printf через adb shell теряет экранирование.
-echo ">> ставлю автозапуск (ждёт готовности Маруси + 2 мин) …"
+echo ">> ставлю автозапуск (ждёт, пока Маруся откроет микрофон) …"
 hook="$stage/S98selfcheck.hook"
 cat > "$hook" <<EOF
 
 # sheptun: автозапуск Джарвиса (хук в затенённом штатном скрипте).
 ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
+# Маруся закончила инициализацию аудио: pulseaudio открыл аппаратный микрофон
+# (state: RUNNING в /proc/asound/card0/pcm0c/sub0). Раньше нельзя: наш поток
+# застревал и микрофон молчал до перезагрузки.
+audio_ready() { grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
   i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
-  # Ещё 2 минуты: websocket Маруси появляется раньше, чем pulseaudio завершает
-  # инициализацию аудио; если взять микрофон раньше, его поток застревает и
-  # микрофон молчит до следующей перезагрузки.
-  sleep 120; $D/jarvisd.sh boot
+  i=0; while [ \$i -lt 30 ] && ! audio_ready; do sleep 2; i=\$((i+1)); done
+  sleep 10; $D/jarvisd.sh boot
 }
 case "\$1" in
   start) start_jarvis & ;;
@@ -158,9 +160,9 @@ adbx shell sync
 
 # ---------- первый запуск: сам, но не мешая Марусе ----------
 # Колонка включена давно (>= 4 мин) — звук Маруси уже инициализирован, стартуем сразу.
-# Только что включена — ждём её websocket + 2 минуты выдержки, как автозапуск при
-# загрузке: если взять микрофон раньше, поток pulseaudio застревает и микрофон
-# молчит до перезагрузки.
+# Только что включена — ждём её websocket и открытия pulseaudio аппаратного
+# микрофона, как автозапуск при загрузке: если взять микрофон раньше, поток
+# застревает и микрофон молчит до перезагрузки.
 cat > "$stage/firststart.sh" <<'FSEOF'
 #!/bin/sh
 D=/data/opt/jarvisd
@@ -174,7 +176,11 @@ i=0
 while [ "$i" -lt 25 ] && ! netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; do
     sleep 2; i=$((i+1))
 done
-sleep 120
+i=0
+while [ "$i" -lt 30 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
+    sleep 2; i=$((i+1))
+done
+sleep 10
 exec "$D/jarvisd.sh" start
 FSEOF
 adbx push "$stage/firststart.sh" /tmp/sheptun-firststart.sh >/dev/null
@@ -187,7 +193,7 @@ echo "  автозапуск     : $OVER/etc/init.d/S98selfcheck.sh (хук, р�
 echo
 echo "Джарвис запускается сам:"
 echo "  колонка давно включена — уже стартует;"
-echo "  только что включена — через ~2.5 минуты (не мешаем Марусе инициализировать звук)."
+echo "  только что включена — через ~1-1.5 минуты (ждём готовности аудио Маруси)."
 echo "Услышите «Джарвис на связи» — готов. Логи: adb shell 'tail -f /tmp/jarvisd/jarvisd.log'"
 echo
 echo "Откат/удаление: adb shell '$D/jarvisd.sh uninstall'"

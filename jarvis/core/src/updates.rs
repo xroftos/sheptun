@@ -196,7 +196,7 @@ impl Updater {
         let previous = std::fs::read_to_string(self.data.join(FAILURE)).unwrap_or_default();
         json!({"version":crate::version(),"repo":self.repo(),"check":settings.update_check,"auto":settings.update_auto,
             "auto_official":settings.auto_official_plugins(),
-            "asset":format!("jarvisd-{}", jarvis_station::arch()), "stats":!settings.no_stats,
+            "asset":format!("sheptun-{}", jarvis_station::arch()), "stats":!settings.no_stats,
             "latest":s.candidate.as_ref().map(|c| &c.image.version),"notes":s.candidate.as_ref().map(|c| &c.notes),
             "available":s.candidate.as_ref().is_some_and(|c| self.can_apply(&c.image)),
             "checked":s.checked.map(|t| if t.elapsed()<Duration::from_secs(3600) {"недавно"} else {"ранее"}),
@@ -704,7 +704,7 @@ fn select<'a>(builds: &'a [Build], arch: &str, required: &[String]) -> Option<&'
         .filter(|b| {
             b.arch == arch
                 && (1..=MAX_BINARY).contains(&b.bytes)
-                && b.asset.starts_with("jarvisd-")
+                && (b.asset.starts_with("sheptun-") || b.asset.starts_with("jarvisd-"))
                 && same_modules(&b.modules, required)
         })
         .min_by_key(|b| b.bytes)

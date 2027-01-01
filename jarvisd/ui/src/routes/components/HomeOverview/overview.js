@@ -17,7 +17,7 @@ function setupSteps({ keys, chatgpt, profiles, active, text_plugins, settings })
     },
     {
       done: Boolean(keys.yandex || settings.home_via !== "jarvis"),
-      title: "Умный дом", text: "Через Алису работает сразу; для режима «Джарвис» нужен токен Яндекса", href: "/speaker#system",
+      title: "Умный дом", text: "Через Марусю работает сразу; для режима «Джарвис» нужен токен Яндекса", href: "/speaker#system",
     },
     { done: Boolean(settings.city), title: "Ваш город", text: "Для погоды и новостей без уточнений", href: "/speaker#system" },
   ];

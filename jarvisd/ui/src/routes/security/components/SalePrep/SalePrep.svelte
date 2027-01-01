@@ -64,7 +64,7 @@
       password = "";
       confirm = false;
       result = { ...res, mode };
-      toast(isRebind ? "Перепривязка Алисы запущена" : "Подготовка к продаже запущена");
+      toast(isRebind ? "Перепривязка Маруси запущена" : "Подготовка к продаже запущена");
     } catch (failure) {
       error = failure.message;
     } finally {
@@ -76,14 +76,14 @@
 <!-- Строки внутри группы «Сброс»: слева что происходит, справа управление. -->
 {#if result}
   <div class="f" role="status">
-    <label for="sale-wait">{result.mode === "rebind" ? "Сбрасываю привязку Алисы…" : "Стираю данные…"}</label>
+    <label for="sale-wait">{result.mode === "rebind" ? "Сбрасываю привязку Маруси…" : "Стираю данные…"}</label>
     <span id="sale-wait" class="ctl"><span class="spin" aria-hidden="true"></span></span>
     <small>
       {#if result.mode === "rebind"}
-        Колонка перезагрузится со штатной Алисой в режиме привязки. Удалите её из прежнего «Дома с Алисой» и привяжите в новом — настройки Джарвиса и плагины останутся.
+        Колонка перезагрузится со штатной Марусей в режиме привязки. Удалите её из прежнего «Дома с Марусей» и привяжите в новом — настройки Джарвиса и плагины останутся.
       {:else}
         Через несколько секунд колонка перезагрузится чистой. Root, ADB и Джарвис сохранены.
-        {#if result.reset_alice}Новый владелец привяжет свой аккаунт через «Дом с Алисой».{:else if result.reset_wifi}Wi‑Fi задаётся через 5× Mute → сеть Sheptun-Setup.{/if}
+        {#if result.reset_alice}Новый владелец привяжет свой аккаунт через «Дом с Марусей».{:else if result.reset_wifi}Wi‑Fi задаётся через 5× Mute → сеть Sheptun-Setup.{/if}
         При первом входе в панель мастер попросит новый пароль.
       {/if}
     </small>
@@ -92,26 +92,26 @@
   <div class="f">
     <label for="sale-mode">Что сделать</label>
     <SettingSelect id="sale-mode" label="Что сделать" value={mode} disabled={busy}
-      options={[["rebind", "Перепривязать Алису"], ["sale", "Подготовить к продаже"]]} onchange={switchMode} />
+      options={[["rebind", "Перепривязать Марусю"], ["sale", "Подготовить к продаже"]]} onchange={switchMode} />
     <small>
       {#if mode === "rebind"}
         Сбросится привязка к аккаунту Яндекса, Bluetooth и Wi‑Fi. Пароль панели, ключи, ассистенты, память, плагины, root и ADB сохранятся.
       {:else}
         Удалятся пароль панели, ключи, история, память, таймеры, записи обучения, бэкапы и данные плагинов. Root, ADB и Джарвис сохранятся.
       {/if}
-      Сначала удалите колонку в приложении «Дом с Алисой».
+      Сначала удалите колонку в приложении «Дом с Марусей».
     </small>
   </div>
   {#if mode === "sale"}
     <div class="f">
-      <label for="sale-alice">Сбросить Алису и Bluetooth</label>
-      <SettingSelect id="sale-alice" label="Сбросить Алису и Bluetooth" value={resetAlice} disabled={busy} onchange={(v) => resetAlice = v} />
+      <label for="sale-alice">Сбросить Марусю и Bluetooth</label>
+      <SettingSelect id="sale-alice" label="Сбросить Марусю и Bluetooth" value={resetAlice} disabled={busy} onchange={(v) => resetAlice = v} />
       <small>Аккаунт и сопряжения удалятся, Маруся запустится в режиме первичной настройки.</small>
     </div>
     <div class="f">
       <label for="sale-wifi">Стереть домашний Wi‑Fi</label>
       <SettingSelect id="sale-wifi" label="Стереть домашний Wi‑Fi" value={effectiveWifi} disabled={resetAlice || busy} onchange={(v) => resetWifi = v} />
-      <small>{resetAlice ? "Вместе со сбросом Алисы стирается всегда." : "Удалит пароль от роутера с колонки."}</small>
+      <small>{resetAlice ? "Вместе со сбросом Маруси стирается всегда." : "Удалит пароль от роутера с колонки."}</small>
     </div>
     <div class="f">
       <label for="sale-plugins">Удалить плагины</label>

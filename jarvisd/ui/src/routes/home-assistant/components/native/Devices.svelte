@@ -150,7 +150,7 @@
   <div class="zb-b">
     {#if zigbee.running}
       <b>Zigbee на колонке</b>
-      <p>Канал {zigbee.channel || "—"}{zigbee.pan ? ` · сеть ${zigbee.pan}` : ""}. Устройства работают без Алисы, облака и Home Assistant.</p>
+      <p>Канал {zigbee.channel || "—"}{zigbee.pan ? ` · сеть ${zigbee.pan}` : ""}. Устройства работают без Маруси, облака и Home Assistant.</p>
       {#if zigbee.trial}<p>Zigbee на Станции 2 появился недавно и ещё проверяется. Если устройство не подключается, расскажите об этом на GitHub.</p>{/if}
     {:else if zigbee.available}
       <b>Zigbee не запущен</b>

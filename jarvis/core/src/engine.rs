@@ -6946,8 +6946,8 @@ impl Engine {
                 quiet();
                 match alice::text(&a, false) {
                     Ok(()) => {
-                        log::info!("Джарвис: «{a}» → Алисе ({from}, {:.2} с)", t0.elapsed().as_secs_f64());
-                        note("умный дом → Алиса", &format!("передал Алисе: «{a}»"));
+                        log::info!("Джарвис: «{a}» → Марусе ({from}, {:.2} с)", t0.elapsed().as_secs_f64());
+                        note("умный дом → Маруся", &format!("передал Марусе: «{a}»"));
                         if home_to_alice {
                             self.iot_earcon(&cmd, true);
                         }

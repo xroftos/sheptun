@@ -26,7 +26,7 @@
     ["yandexmusic", "Яндекс Музыка", "Музыку включает Маруся. Выключено — YouTube", () => true],
     ["smartlife", "Smart Life", "Напрямую по домашней сети — быстрее всего", (state) => state.smartlife?.signed_in],
     ["xiaomi", "Xiaomi Home", "Через облако Xiaomi: пылесос, увлажнитель, лампы Mi Home", (state) => state.xiaomi?.signed_in],
-    ["yandex", "Яндекс Умный дом", "Сам Джарвис через API Яндекса, без Алисы — нужен токен", (state) => !!state.keys?.yandex],
+    ["yandex", "Яндекс Умный дом", "Сам Джарвис через API Яндекса, без Маруси — нужен токен", (state) => !!state.keys?.yandex],
     ["homeassistant", "Home Assistant", "Ваш сервер Home Assistant", (state) => state.home_assistant?.configured],
   ];
 
@@ -234,7 +234,7 @@
     }
   }
   async function saveNoAlice(value) {
-    if (value && !await ask("Выключить Алису? Таймеры, громкость и умный дом будут работать напрямую через Джарвис. Джарвис перезапустится, это займёт около 20 секунд.")) {
+    if (value && !await ask("Выключить Марусю? Таймеры, громкость и умный дом будут работать напрямую через Джарвис. Джарвис перезапустится, это займёт около 20 секунд.")) {
       return;
     }
     void enqueue("standalone_no_alice", async () => {
@@ -244,7 +244,7 @@
         void refresh();
         if (!signal.aborted) toast("Флаг переключён — перезагрузите колонку кнопкой ниже");
       } else if (!signal.aborted) {
-        toast(value ? "Выключаю Алису — Джарвис перезапустится" : "Возвращаю Алису — Джарвис перезапустится");
+        toast(value ? "Выключаю Марусю — Джарвис перезапустится" : "Возвращаю Марусю — Джарвис перезапустится");
       }
     });
   }
@@ -385,7 +385,7 @@
         <label for={"home-" + id}>{name}</label>
         <SettingSelect id={"home-" + id} label={name} value={checked} disabled={!available || pending.has(id)}
           onchange={(next) => saveService(id, name, next)} />
-        <small>{description}{#if id === "yandexmusic" && settings.standalone_no_alice}{#if yandexMusicPluginReady} · через плагин «Яндекс Музыка» (без Алисы){:else} · без Алисы нужен <a href="/connections">плагин «Яндекс Музыка»</a>{/if}{:else if disabledByStandalone} · отключено режимом «Без Алисы»{:else if !ready(state)} · <a href="/connections">сначала подключите</a>{/if}</small>
+        <small>{description}{#if id === "yandexmusic" && settings.standalone_no_alice}{#if yandexMusicPluginReady} · через плагин «Яндекс Музыка» (без Маруси){:else} · без Маруси нужен <a href="/connections">плагин «Яндекс Музыка»</a>{/if}{:else if disabledByStandalone} · отключено режимом «Без Маруси»{:else if !ready(state)} · <a href="/connections">сначала подключите</a>{/if}</small>
       </div>
     {/each}
 {/snippet}
@@ -418,7 +418,7 @@
     {@render modeSwitch("offline_speech","Распознавать команды на колонке","Быстрые команды без интернета. Фразы для ответов — в разделе «Голос» ассистента.")}
   {/if}
   {#if state.standalone?.alice_confirmations_available}
-    {@render modeSwitch("alice_confirmations","Короткие ответы Алисы","После команды для света или таймера колонка сразу скажет «Есть» или «Хорошо».")}
+    {@render modeSwitch("alice_confirmations","Короткие ответы Маруси","После команды для света или таймера колонка сразу скажет «Есть» или «Хорошо».")}
   {/if}
   {#if state.standalone?.offline_commands_available === false}
     <p class="muted">Офлайн-команды умного дома недоступны на этой прошивке.</p>
@@ -540,11 +540,11 @@
       (value) => saveToggle("wake_reply_instant", value, "Отклик сразу вместе с кольцом", "Отклик после короткой паузы"),
       "Звук сразу, вместе с кольцом. Выключено — ждёт четверть секунды и не перебивает слитную фразу.")}
   {/if}
-  {@render toggle("Озвучивать ошибки Алисой", "voice_error_alice", settings.voice_error_alice !== false,
+  {@render toggle("Озвучивать ошибки Марусей", "voice_error_alice", settings.voice_error_alice !== false,
     (value) => saveToggle("voice_error_alice", value, "Маруся сообщит, если голосовой ИИ не ответит", "Голосовые уведомления об ошибках выключены"),
     "Если голосовой движок недоступен, Маруся коротко назовёт причину. Ночью молчит.")}
   {@render toggle("Проверять имя перед ответом", "wake_check", !!settings.wake_check,
-    (value) => saveToggle("wake_check", value, "Сначала проверяю имя, потом отвечаю", "Отклик сразу, как у Алисы"),
+    (value) => saveToggle("wake_check", value, "Сначала проверяю имя, потом отвечаю", "Отклик сразу, как у Маруси"),
     "Меньше ложных срабатываний: если имя расслышано неуверенно, колонка молчит, пока не найдёт его в расшифровке. Для Gemini, OpenAI, Grok и ElevenLabs.")}
   {#each ranges as range (range.key)}
     <div class="f">
@@ -611,7 +611,7 @@
     "Раз за ночь, без звука: копия настроек на самой колонке, проверка микрофона и места, запуск упавших плагинов. Итог в отчёте диагностики.")}
   {@render toggle("Сторож","watchdog",!!settings.watchdog,
     (value)=>save("watchdog",()=>({watchdog:value}),value?"Сторож включён":"Сторож выключен"),
-    "Если микрофон пропал на три минуты или панель не отвечает, Джарвис перезапускает сам себя (не чаще раза в полчаса и трёх раз за загрузку; не во время будильника). Алису и саму колонку не трогает.")}
+    "Если микрофон пропал на три минуты или панель не отвечает, Джарвис перезапускает сам себя (не чаще раза в полчаса и трёх раз за загрузку; не во время будильника). Марусю и саму колонку не трогает.")}
 {/snippet}
 
 {#snippet languageFields()}
@@ -631,9 +631,9 @@
       onchange={(value) => saveRange(musicVolumeRange, value)} />
     {#if musicVolumeRange.hint}<small>{musicVolumeRange.hint}</small>{/if}
   </div>
-  {@render toggle("Приглушать музыку Алисы при разговоре", "alice_duck", settings.alice_duck !== false,
-    (value) => saveToggle("alice_duck", value, "Музыка Алисы будет приглушаться при разговоре", "Музыка Алисы больше не приглушается"),
-    "Когда играет музыка Алисы и вы зовёте Джарвиса, громкость колонки на время разговора уменьшается. Голос Джарвиса остаётся прежним.")}
+  {@render toggle("Приглушать музыку Маруси при разговоре", "alice_duck", settings.alice_duck !== false,
+    (value) => saveToggle("alice_duck", value, "Музыка Маруси будет приглушаться при разговоре", "Музыка Маруси больше не приглушается"),
+    "Когда играет музыка Маруси и вы зовёте Джарвиса, громкость колонки на время разговора уменьшается. Голос Джарвиса остаётся прежним.")}
   <div class="f" class:off={settings.alice_duck === false}>
     <label for={"speaker-" + aliceDuckRange.key}>{aliceDuckRange.label}</label>
     <SettingRange id={"speaker-" + aliceDuckRange.key} label={aliceDuckRange.label} min={aliceDuckRange.min} max={aliceDuckRange.max} step={aliceDuckRange.step}
@@ -687,7 +687,7 @@
   {@render modeSwitch("lock_buttons","Блокировка кнопок","Кнопка микрофона и остановка сигнала остаются доступны.")}
   {#if tapScenes.length || settings.double_tap_scene}
     <div class="f">
-      <label for="double-tap">Двойное касание «Алисы»</label>
+      <label for="double-tap">Двойное касание «Маруси»</label>
       <select id="double-tap" value={settings.double_tap_scene || ""} disabled={pending.has("double_tap_scene")}
         onchange={e=>{const v=e.currentTarget.value; void save("double_tap_scene",()=>({double_tap_scene:v}),"Жест сохранён")}}>
         <option value="">Слушать без имени</option>

@@ -361,8 +361,8 @@
   });
 
   let bridgeStatus = $derived.by(() => {
-    if (!hw) return snap?.settings?.standalone_no_alice ? "Без Алисы (автономно)" : "AliceBridge";
-    if (hw.no_alice) return "Без Алисы (автономный режим)";
+    if (!hw) return snap?.settings?.standalone_no_alice ? "Без Маруси (автономно)" : "AliceBridge";
+    if (hw.no_alice) return "Без Маруси (автономный режим)";
     return hw.alice_running === false ? "AliceBridge · Маруся остановлена" : "AliceBridge · штатная Маруся активна";
   });
 
@@ -554,7 +554,7 @@
           <div class={styles.inlineActions}>
             <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#wake")}>Микрофоны</button>
             <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#system")}>Город и язык</button>
-            <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#alice")}>Режим Алисы</button>
+            <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#alice")}>Режим Маруси</button>
           </div>
         {:else if step === 5}
           <p class={styles.desc}>Введите название города и нажмите вне поля. Дождитесь подтверждения сохранения. Город нужен для местных прогнозов.</p>

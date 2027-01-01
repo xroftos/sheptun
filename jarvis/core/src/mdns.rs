@@ -36,7 +36,7 @@ const CLASS_CACHE_FLUSH: u16 = 0x8001;
 const TTL_DEFAULT: u32 = 120;
 const TTL_LEGACY: u32 = 10;
 
-const INSTANCE_NAME: &str = "YaJarvis";
+const INSTANCE_NAME: &str = "Sheptun";
 const SERVICE_HTTP: &str = "_http._tcp.local";
 const SERVICE_ENUM: &str = "_services._dns-sd._udp.local";
 
