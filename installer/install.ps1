@@ -84,9 +84,15 @@ ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
 audio_ready() { grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
+  if [ -f $D/no-alice ]; then
+    # Маруся не поднята (S97 затенён): ждём только открытия микрофона pulseaudio.
+    i=0; while [ `$i -lt 15 ] && ! audio_ready; do sleep 2; i=`$((i+1)); done
+    sleep 2; $D/jarvisd.sh boot
+    return
+  fi
   i=0; while [ `$i -lt 25 ] && ! ready; do sleep 2; i=`$((i+1)); done
-  i=0; while [ `$i -lt 30 ] && ! audio_ready; do sleep 2; i=`$((i+1)); done
-  sleep 10; $D/jarvisd.sh boot
+  i=0; while [ `$i -lt 15 ] && ! audio_ready; do sleep 2; i=`$((i+1)); done
+  sleep 5; $D/jarvisd.sh boot
 }
 case "`$1" in
   start) start_jarvis & ;;

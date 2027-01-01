@@ -241,6 +241,11 @@ fn verify_no_alice_ready_at(
     if !script_path.is_file() {
         return Ok(());
     }
+    // Капсула: микрофон берём сами из ALSA — модуль jarvis-vqe не нужен,
+    // Маруся выключается затенением её стартового скрипта.
+    if crate::audio::capsule() {
+        return Ok(());
+    }
     let vqe_path = data_dir.join("jarvis-vqe");
     if !vqe_path.is_file() {
         return Err(

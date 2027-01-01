@@ -94,7 +94,7 @@ pub async fn hardware(State(app): State<App>) -> Response {
             "version":crate::version(), "model":model.id, "arch":jarvis_station::arch(),
             "uptime_s":app.started.elapsed().as_secs(), "no_alice":s.standalone_no_alice,
             "no_alice_marker":app.data_dir.join("no-alice").exists(),
-            "alice_running":crate::alice::voice_daemon_running(),
+            "alice_running":crate::alice::stock_running(),
             "bluetooth":{"mode":s.bt_mode, "powered":bt.supported.then_some(bt.powered),
                          "discoverable":bt.supported.then_some(bt.discoverable),
                          "pairable":bt.supported.then_some(bt.pairable),

@@ -637,6 +637,26 @@ pub(crate) fn voice_daemon_running() -> bool {
     voice_daemon_processes().next().is_some()
 }
 
+/// Запущен ли штатный ассистент: на капсуле — Маруся (voice-agent), на станциях — maind.
+pub(crate) fn stock_running() -> bool {
+    if crate::audio::capsule() {
+        return std::fs::read_dir("/proc")
+            .map(|rd| {
+                rd.flatten().any(|entry| {
+                    entry.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit())
+                        && std::fs::read(entry.path().join("cmdline"))
+                            .is_ok_and(|cmd| {
+                                cmd.split(|&byte| byte == 0)
+                                    .next()
+                                    .is_some_and(|exe| exe.rsplit(|&byte| byte == b'/').next() == Some(b"voice-agent"))
+                            })
+                })
+            })
+            .unwrap_or(false);
+    }
+    voice_daemon_running()
+}
+
 /// Запущена ли Алиса. Список процессов читаем не чаще раза в две секунды.
 pub(crate) fn present() -> bool {
     static CACHE: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);

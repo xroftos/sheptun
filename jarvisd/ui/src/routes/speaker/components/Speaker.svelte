@@ -395,19 +395,21 @@
 {/snippet}
 
 {#snippet standaloneFields()}
+  {@render toggle("Режим без Маруси", "standalone_no_alice", !!settings.standalone_no_alice,
+    saveNoAlice,
+    isCapsule
+      ? "Маруся выключается полностью: микрофон, громкость и светодиод — целиком у Шептуна. Маруся ничего не слушает, кольцо показывает только нас."
+      : "Таймеры, громкость, Bluetooth и умный дом — у Джарвиса. Переключается сразу; если микрофоны или часы не подхватятся, перезагрузите колонку.")}
+  {#if state.standalone?.reboot_required}
+    <div class="f">
+      <label for="speaker-reboot">{settings.standalone_no_alice ? "Маруся ещё работает" : "Маруся ещё не вернулась"}</label>
+      <button id="speaker-reboot" type="button" class="btn" disabled={rebooting} onclick={rebootSpeaker}>
+        {rebooting ? "Перезагружаю…" : "Перезагрузить"}
+      </button>
+      <small>Если через минуту ничего не изменилось, перезагрузите колонку.</small>
+    </div>
+  {/if}
   {#if !isCapsule}
-    {@render toggle("Режим без Маруси", "standalone_no_alice", !!settings.standalone_no_alice,
-      saveNoAlice,
-      "Таймеры, громкость, Bluetooth и умный дом — у Джарвиса. Переключается сразу; если микрофоны или часы не подхватятся, перезагрузите колонку.")}
-    {#if state.standalone?.reboot_required}
-      <div class="f">
-        <label for="speaker-reboot">{settings.standalone_no_alice ? "Маруся ещё работает" : "Маруся ещё не вернулась"}</label>
-        <button id="speaker-reboot" type="button" class="btn" disabled={rebooting} onclick={rebootSpeaker}>
-          {rebooting ? "Перезагружаю…" : "Перезагрузить"}
-        </button>
-        <small>Если через минуту ничего не изменилось, перезагрузите колонку.</small>
-      </div>
-    {/if}
     {#if settings.standalone_no_alice && state.standalone?.alice_running === false && !state.speaker?.mic && !state.speaker?.muted}
       <p class="muted">Маруся выключена. Микрофон пока не передаёт звук. Джарвис пробует восстановить захват. Подробности в разделе «Логи».</p>
     {:else if state.standalone?.vqe_fallback_raw}

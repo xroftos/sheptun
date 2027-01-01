@@ -1230,9 +1230,18 @@ pub(crate) async fn set_no_alice(app: &App, enabled: bool) -> Result<(bool, bool
     #[cfg(unix)]
     {
         let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-        let needs_apply = enabled == crate::alice::voice_daemon_running()
-            || (enabled && (!crate::vqe_ctl::is_standalone_vqe() || !mounts.contains("empty-launch.json")));
+        // Капсула: скрипт сам останавливает/возвращает Марусю и перезапускает ядро.
+        let needs_apply = if crate::audio::capsule() {
+            true
+        } else {
+            enabled == crate::alice::voice_daemon_running()
+                || (enabled && (!crate::vqe_ctl::is_standalone_vqe() || !mounts.contains("empty-launch.json")))
+        };
         if needs_apply {
+            if crate::audio::capsule() {
+                let launched = detached_script(&app.data_dir, &["no-alice", "apply"]);
+                return Ok((launched, !launched));
+            }
             if !crate::vqe_ctl::script_supports(&app.data_dir, "apply_mode") {
                 log::warn!("no-alice: требуется перезагрузка колонки (jarvisd.sh не поддерживает apply_mode)");
                 return Ok((false, true));

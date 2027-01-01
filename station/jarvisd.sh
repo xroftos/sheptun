@@ -9,6 +9,12 @@ D=/data/opt/jarvisd
 RUN=/tmp/jarvisd
 LAUNCH=/system/vendor/quasar/launch.json
 NO_ALICE=$D/no-alice
+# VK Капсула: штатный ассистент — Маруся (voice-agent), quasar/maind на плате нет.
+# Её стартовый скрипт затеняем в overlay-upper: с флагом no-alice она не поднимается.
+CAPSULE=0
+[ -e /rom/etc/init.d/S97voice-agent.sh ] && CAPSULE=1
+S97ROM=/rom/etc/init.d/S97voice-agent.sh
+S97OVER=/data/overlay/upper/etc/init.d/S97voice-agent.sh
 PID=$RUN/jarvisd.pid
 LOOP=$RUN/loop.pid
 VQE_PID=$RUN/vqe.pid
@@ -22,6 +28,36 @@ CLOCK_BAK=$D/clock_display_settings.dat.bak
 
 mounted() { grep -q " $1 " /proc/mounts; }
 running() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+# ---- VK Капсула: Маруся ----
+# Затенить штатный S97voice-agent.sh: с флагом no-alice Маруся на загрузке не стартует.
+marusya_shadow() {
+    mkdir -p "$(dirname "$S97OVER")"
+    cat > "$S97OVER" <<'WRAP'
+#!/bin/sh
+# sheptun: Маруся выключена режимом «Без Маруси» (флаг /data/opt/jarvisd/no-alice).
+if [ -f /data/opt/jarvisd/no-alice ]; then
+    case "$1" in
+        start|restart) exec /rom/etc/init.d/S97voice-agent.sh stop ;;
+        *) exec /rom/etc/init.d/S97voice-agent.sh "$@" ;;
+    esac
+fi
+exec /rom/etc/init.d/S97voice-agent.sh "$@"
+WRAP
+    chmod 755 "$S97OVER"
+}
+
+marusya_stop() {
+    marusya_shadow
+    "$S97ROM" stop >/dev/null 2>&1
+    echo "$(date) no-alice: Маруся остановлена" >>"$LOG"
+}
+
+marusya_start() {
+    rm -f "$S97OVER"
+    "$S97ROM" start >/dev/null 2>&1
+    echo "$(date) no-alice: Маруся возвращена" >>"$LOG"
+}
 
 no_alice_on() {
     echo 1 > /proc/sys/vm/overcommit_memory 2>/dev/null || true
@@ -122,6 +158,20 @@ empty_launch() {
 apply_mode() {
     sleep 1 # ответ панели успевает уйти до остановки ядра
     stop
+    if [ "$CAPSULE" = 1 ]; then
+        # Капсула: Маруся уже остановлена/возвращена командой on/off — перезапускаем только ядро.
+        if [ -f "$NO_ALICE" ]; then
+            marusya_shadow
+            "$S97ROM" stop >/dev/null 2>&1
+            echo "$(date) no-alice: Маруся остановлена (apply)" >>"$LOG"
+        else
+            rm -f "$S97OVER"
+            "$S97ROM" start >/dev/null 2>&1
+            echo "$(date) no-alice: Маруся возвращена (apply)" >>"$LOG"
+        fi
+        start
+        return
+    fi
     if [ -f "$NO_ALICE" ] && [ -x "$D/jarvis-vqe" ]; then
         echo "$(date) no-alice: выключаю Алису без перезагрузки" >>"$LOG"
         stop_quasar
@@ -149,6 +199,8 @@ midi_clock_handover() {
 }
 
 mic_on() {
+    # VK Капсула: микрофон Джарвис берёт сам из ALSA (single_plugin), профилей запуска нет.
+    [ "$CAPSULE" = 1 ] && return 0
     # В автономном режиме (no-alice) микрофон ведёт jarvis-vqe без Алисы.
     # Без jarvis-vqe Алису не выключаем: иначе колонка остаётся совсем без микрофона.
     if [ -f "$NO_ALICE" ]; then
@@ -298,8 +350,14 @@ case "$1" in
 boot)
     [ -f "$D/disabled" ] && exit 0
     mkdir -p "$RUN"
-    # Автозапуск Джарвиса оказался позже Алисы: выключаем её сейчас, иначе флаг не действует.
-    if [ -f "$NO_ALICE" ] && [ -x "$D/jarvis-vqe" ] && pidof maind >/dev/null 2>&1; then
+    if [ "$CAPSULE" = 1 ]; then
+        # Капсула: с флагом no-alice Маруся не должна подняться (S97 затенён), подстраховка:
+        if [ -f "$NO_ALICE" ]; then
+            marusya_shadow
+            "$S97ROM" stop >/dev/null 2>&1
+        fi
+    elif [ -f "$NO_ALICE" ] && [ -x "$D/jarvis-vqe" ] && pidof maind >/dev/null 2>&1; then
+        # Автозапуск Джарвиса оказался позже Алисы: выключаем её сейчас, иначе флаг не действует.
         echo "$(date) no-alice: Алиса запустилась раньше Джарвиса — перезапускаю её без профиля" >>"$LOG"
         stop_quasar
         empty_launch
@@ -329,10 +387,12 @@ no-alice)
     case "$2" in
     on)
         touch "$NO_ALICE"
+        [ "$CAPSULE" = 1 ] && marusya_stop
         echo "no-alice: on"
         ;;
     off)
         rm -f "$NO_ALICE"
+        [ "$CAPSULE" = 1 ] && marusya_start
         echo "no-alice: off"
         ;;
     status|"")
@@ -351,7 +411,12 @@ no-alice)
 status)
     echo "jarvisd: $(running "$PID" && echo работает || echo остановлен) ($("$D/jarvisd" version 2>/dev/null))"
     [ -s "$RUN/port" ] && echo "панель: порт $(cat "$RUN/port" 2>/dev/null)"
-    echo "no-alice: $([ -f "$NO_ALICE" ] && echo вкл || echo выкл) (jarvis-vqe: $(running "$VQE_PID" && echo работает || echo остановлен))"
+    if [ "$CAPSULE" = 1 ]; then
+        echo "маруся: $(pgrep -x voice-agent >/dev/null 2>&1 && echo работает || echo остановлена)"
+        echo "no-alice: $([ -f "$NO_ALICE" ] && echo вкл || echo выкл)"
+    else
+        echo "no-alice: $([ -f "$NO_ALICE" ] && echo вкл || echo выкл) (jarvis-vqe: $(running "$VQE_PID" && echo работает || echo остановлен))"
+    fi
     echo "микрофон: $(mic_state)"
     echo "автозапуск: $([ -f "$D/disabled" ] && echo выключен || echo включён)"
     ;;

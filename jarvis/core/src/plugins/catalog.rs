@@ -23,10 +23,22 @@ fn official_url_at(reference: &str, path: &str) -> String {
     )
 }
 
-/// Каждый официальный плагин — свой репозиторий у владельца ядра: `newfpv/yajarvis-plugin-<id>`.
+/// Унаследованные официальные плагины живут у автора исходного ядра (`newfpv/yajarvis-plugin-<id>`)
+/// и продолжают обновляться там. Свои плагины Шептуна мы кладём в свои репозитории:
+/// `xroftos/sheptun-plugin-<id>`.
+const LEGACY_OFFICIAL: &[&str] = &[
+    "currency", "dice", "homeassistant", "smartlife", "telegram", "training",
+    "vosk", "weather", "xiaomi", "yandex-music", "yandexhome", "youtube", "vpn",
+];
+
+/// Каждый официальный плагин — свой репозиторий. Явный `source` в index.json
+/// каталога переопределяет этот выбор.
 pub fn official_source(id: &str) -> String {
-    let owner = crate::PLUGINS_REPO.split('/').next().unwrap_or("newfpv");
-    format!("{owner}/yajarvis-plugin-{id}")
+    if LEGACY_OFFICIAL.contains(&id) {
+        return format!("newfpv/yajarvis-plugin-{id}");
+    }
+    let owner = crate::PLUGINS_REPO.split('/').next().unwrap_or("xroftos");
+    format!("{owner}/sheptun-plugin-{id}")
 }
 
 pub fn github_api() -> String {
@@ -122,7 +134,12 @@ fn official_items(index: &Value) -> Result<Vec<Value>, String> {
             continue;
         }
         // Исходники и релизы — в собственном репозитории плагина.
-        let source = official_source(id);
+        // Явный `source` из каталога побеждает выбор по умолчанию.
+        let source = item["source"]
+            .as_str()
+            .filter(|s| valid_repo(s))
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| official_source(id));
         item["official"] = true.into();
         item["repo"] = crate::PLUGINS_REPO.into();
         item["homepage"] = format!("{}/{source}", github_web()).into();
@@ -223,14 +240,26 @@ async fn fetch_official() -> Result<Vec<Value>, String> {
 }
 
 pub const OFFICIAL_TOPIC: &str = "yajarvis-official-plugin";
+/// Тема наших собственных репозиториев плагинов Шептуна.
+pub const SHEPTUN_OFFICIAL_TOPIC: &str = "sheptun-official-plugin";
 
+/// Поиск без фильтра владельца: унаследованные плагины лежат у newfpv, наши — у xroftos.
+/// Лишнее отсеется в apply_repo_stats по полному имени репозитория.
 async fn official_repos(api_base: &str) -> Result<Value, String> {
-    let owner = crate::PLUGINS_REPO.split('/').next().unwrap_or("newfpv");
-    crate::net::get_json(&format!(
-        "{}/search/repositories?per_page=100&q=topic%3A{OFFICIAL_TOPIC}+user%3A{owner}",
-        api_base.trim_end_matches('/')
-    ))
-    .await
+    let api = api_base.trim_end_matches('/');
+    let legacy_url = format!("{api}/search/repositories?per_page=100&q=topic%3A{OFFICIAL_TOPIC}");
+    let ours_url = format!("{api}/search/repositories?per_page=100&q=topic%3A{SHEPTUN_OFFICIAL_TOPIC}");
+    let (legacy, ours) = tokio::try_join!(
+        crate::net::get_json(&legacy_url),
+        crate::net::get_json(&ours_url),
+    )?;
+    let mut repos: Vec<Value> = Vec::new();
+    for search in [legacy, ours] {
+        if let Some(items) = search["items"].as_array() {
+            repos.extend(items.iter().cloned());
+        }
+    }
+    Ok(serde_json::json!({"items": repos}))
 }
 
 /// Берёт из поиска GitHub звёзды и дату последнего пуша для репозиториев официальных плагинов.
@@ -499,10 +528,24 @@ mod tests {
     #[test]
     fn official_plugins_come_from_their_own_repositories() {
         let items = official_items(&json!({"plugins":[{"id":"weather","kind":"lua","name":"Погода","version":"1.2.0"}]})).unwrap();
-        assert_eq!(items[0]["source"], "xroftos/yajarvis-plugin-weather");
+        // Унаследованный плагин — у автора исходного ядра.
+        assert_eq!(items[0]["source"], "newfpv/yajarvis-plugin-weather");
         assert_eq!(items[0]["repo"], crate::PLUGINS_REPO);
         assert!(valid_repo(items[0]["source"].as_str().unwrap()));
         assert_eq!(items[0]["author"], "YaJarvis");
+    }
+
+    #[test]
+    fn new_official_plugins_live_in_sheptun_repositories() {
+        let items = official_items(&json!({"plugins":[{"id":"my-own","kind":"lua","name":"Своё","version":"1.0.0"}]})).unwrap();
+        assert_eq!(items[0]["source"], "xroftos/sheptun-plugin-my-own");
+        // Явный source из каталога побеждает выбор по умолчанию.
+        let items = official_items(&json!({"plugins":[
+            {"id":"my-own","kind":"lua","name":"Своё","version":"1.0.0","source":"xroftos/custom-repo"},
+            {"id":"bad","kind":"lua","name":"Плохой","version":"1.0.0","source":"../escape"}
+        ]})).unwrap();
+        assert_eq!(items[0]["source"], "xroftos/custom-repo");
+        assert_eq!(items[1]["source"], "xroftos/sheptun-plugin-bad");
     }
 
     #[test]
@@ -513,13 +556,13 @@ mod tests {
         ]}))
         .unwrap();
         apply_repo_stats(&mut items, &json!({"items":[
-            {"full_name":"xroftos/yajarvis-plugin-weather","stargazers_count":7,"pushed_at":"2026-12-14T10:00:00Z",
-             "html_url":"https://github.com/xroftos/yajarvis-plugin-weather"},
+            {"full_name":"newfpv/yajarvis-plugin-weather","stargazers_count":7,"pushed_at":"2026-12-14T10:00:00Z",
+             "html_url":"https://github.com/newfpv/yajarvis-plugin-weather"},
             {"full_name":"someone/yajarvis-plugin-dice-fork","stargazers_count":99,"pushed_at":"2026-12-01T00:00:00Z"}
         ]}));
         assert_eq!(items[0]["stars"], 7);
         assert_eq!(items[0]["updated"], "2026-12-14T10:00:00Z");
-        assert_eq!(items[0]["url"], "https://github.com/xroftos/yajarvis-plugin-weather");
+        assert_eq!(items[0]["url"], "https://github.com/newfpv/yajarvis-plugin-weather");
         assert!(items[1]["stars"].is_null() && items[1]["updated"].is_null());
         apply_repo_stats(&mut items, &json!({"message":"API rate limit exceeded"}));
         assert_eq!(items[0]["stars"], 7);
@@ -564,7 +607,7 @@ mod tests {
         }
         // Сборка форка (JARVIS_REPO) берёт плагины там же, где и сборка автора.
         if option_env!("JARVIS_PLUGINS_REPO").is_none() {
-            assert_eq!(official_source("weather"), "xroftos/yajarvis-plugin-weather");
+            assert_eq!(official_source("weather"), "newfpv/yajarvis-plugin-weather");
             assert!(official_url("index.json").contains("/xroftos/sheptun/"));
         }
         let mixed = json!({"plugins": [

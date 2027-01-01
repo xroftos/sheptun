@@ -141,9 +141,16 @@ ready() { netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; }
 audio_ready() { grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; }
 start_jarvis() {
   [ -x $D/jarvisd.sh ] || return 0
+  if [ -f $D/no-alice ]; then
+    # Маруся не поднята (S97 затенён): микрофон открывает pulseaudio ещё на S50 —
+    # ждём только его и стартуем почти сразу.
+    i=0; while [ \$i -lt 15 ] && ! audio_ready; do sleep 2; i=\$((i+1)); done
+    sleep 2; $D/jarvisd.sh boot
+    return
+  fi
   i=0; while [ \$i -lt 25 ] && ! ready; do sleep 2; i=\$((i+1)); done
-  i=0; while [ \$i -lt 30 ] && ! audio_ready; do sleep 2; i=\$((i+1)); done
-  sleep 10; $D/jarvisd.sh boot
+  i=0; while [ \$i -lt 15 ] && ! audio_ready; do sleep 2; i=\$((i+1)); done
+  sleep 5; $D/jarvisd.sh boot
 }
 case "\$1" in
   start) start_jarvis & ;;
@@ -172,15 +179,24 @@ up=$(cut -d. -f1 /proc/uptime)
 if [ "$up" -ge 240 ]; then
     exec "$D/jarvisd.sh" start
 fi
+if [ -f "$D/no-alice" ]; then
+    # Маруся не поднята: ждём только открытия микрофона pulseaudio.
+    i=0
+    while [ "$i" -lt 15 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
+        sleep 2; i=$((i+1))
+    done
+    sleep 2
+    exec "$D/jarvisd.sh" start
+fi
 i=0
 while [ "$i" -lt 25 ] && ! netstat -tnp 2>/dev/null | grep -q "ESTABLISHED.*voice-agent"; do
     sleep 2; i=$((i+1))
 done
 i=0
-while [ "$i" -lt 30 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
+while [ "$i" -lt 15 ] && ! grep -q RUNNING /proc/asound/card0/pcm0c/sub0/status 2>/dev/null; do
     sleep 2; i=$((i+1))
 done
-sleep 10
+sleep 5
 exec "$D/jarvisd.sh" start
 FSEOF
 adbx push "$stage/firststart.sh" /tmp/sheptun-firststart.sh >/dev/null
