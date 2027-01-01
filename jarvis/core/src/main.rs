@@ -3,9 +3,7 @@
 #![recursion_limit = "512"]
 
 mod alice;
-mod alice_music;
 mod phrasespot;
-mod launchpatch;
 mod audio;
 mod bio;
 mod bluetooth;
@@ -14,10 +12,13 @@ mod clock_sync;
 mod chatgpt_accounts;
 mod live_stats;
 mod buttons;
-mod sounds;
 mod speech_parts;
 mod speakervol;
+mod sounds;
+mod acoustics;
+mod music_meter;
 mod cmdspot;
+mod rnnt;
 mod counter;
 mod deferred;
 mod delayed;
@@ -26,7 +27,6 @@ mod memory;
 mod mp3_stream;
 mod music;
 mod multiroom;
-mod acoustics;
 mod addressed;
 mod whisper;
 mod faint;
@@ -36,25 +36,14 @@ mod fallback;
 mod fastcmd;
 mod hardware;
 #[cfg(target_os = "linux")]
-mod cradle;
 mod dns;
-mod mini1;
 mod home;
 mod jlog;
 mod lat;
 mod journal;
-mod rnnt;
 mod offline_voice;
 mod own_voice;
 mod led;
-mod led_face;
-mod led_midi;
-mod led_mini2;
-mod led_pattern;
-mod led_scene;
-mod led_spectrum;
-mod music_art;
-mod music_meter;
 mod plugin_feed;
 mod plugin_voice;
 mod llm;
@@ -75,7 +64,6 @@ mod classic_voice;
 mod tts_stream;
 mod net;
 mod plugins;
-mod quasar_state;
 mod rules;
 mod secrets;
 mod session;
@@ -189,16 +177,6 @@ fn main() {
         info["dns_filter"] = true.into();
         info["secrets_open"] = true.into();
         println!("{}", serde_json::to_string(&info).unwrap());
-        return;
-    }
-    if std::env::args().nth(1).as_deref() == Some("patch-launch") {
-        let args: Vec<_> = std::env::args().skip(2).collect();
-        let result = if args.len() == 4 {
-            launchpatch::patch(&args[0], &args[1], &args[2], &args[3])
-        } else {
-            Err("usage: jarvis patch-launch <launch.json> <out.json> <vqe_tap.so> <mic.sock>".into())
-        };
-        if let Err(error) = result { eprintln!("{error}"); std::process::exit(1); }
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("modules") {
@@ -489,10 +467,6 @@ async fn run(f: Flags, store: settings::Store) {
         }));
     }
     {
-        let (music, st) = (music.clone(), store.clone());
-        speakervol::set_duck_wanted(move || {
-            st.with(|s| s.alice_duck) && music.alice.lock().unwrap().playing() && !music.state().playing
-        });
         let st = store.clone();
         speakervol::set_duck_depth(move || st.with(|s| s.alice_duck_db) as f64);
         speakervol::recover_stale_duck();
@@ -652,9 +626,6 @@ async fn run(f: Flags, store: settings::Store) {
                             }
                             if let Some(id) = next {
                                 tokio::spawn(e.offer_next(id));
-                            } else if !was_playing && music.state().playing && music.alice.lock().unwrap().playing() {
-                                let music = music.clone();
-                                tokio::spawn(async move { let _ = music.alice_control("pause", &Value::Null).await; });
                             }
                         }
                     }
@@ -730,7 +701,6 @@ async fn run(f: Flags, store: settings::Store) {
         log::warn!("Не удалось назначить слово активации ассистенту: {e}");
     }
     let (listener, det) = wake::Listener::new(&f.data, &store, host.wake_training());
-    mini1::setup(&f.data);
     let player = {
         let st = store.clone();
         let sg = engine_cell.clone();
@@ -750,30 +720,14 @@ async fn run(f: Flags, store: settings::Store) {
 
         l
     };
-    if leds.music_available() || leds.clock_display_available() {
-        tokio::spawn(music_art::follow(music.clone(), store.clone(), host.clone(), proxy.clone(), leds.clone()));
-    }
-    if leds.music_available() {
-        // анимации погоды для кольца — заранее, как у штатной прошивки
-        tokio::spawn(async {
-            tokio::time::sleep(std::time::Duration::from_secs(40)).await;
-            led_scene::prefetch_weather().await;
-        });
-    }
     leds.make_global();
-    #[cfg(target_os = "linux")]
-    cradle::start(&f.data, &leds);
     leds.set_muted(mic.is_muted());
-    if leds.display_available() {
-        leds.set_display_events(led_midi::load_events(&led_midi::events_dir(&f.data)));
-        leds.fire("boot");
-    }
     log::info!("запуск: подсветка готова, загружаю таймеры");
     let timers = timers::Timers::open(f.data.join("timers.json"));
     {
         // Пока идёт таймер, дисплей вместо часов показывает отсчёт: ММ:СС, от часа — Ч:ММ.
         let (t, st_clock) = (timers.clone(), store.clone());
-        let own_display = leds.display_available() && hardware::station_model().id == "midi";
+        let own_display = false;
         let st_wall = store.clone();
         leds.set_wall_clock(Box::new(move || {
             let now = st_wall.now();
@@ -807,8 +761,7 @@ async fn run(f: Flags, store: settings::Store) {
                         hh: 0, mm: 0, brightness, auto_ceiling, dot: None, timer: true, preview: false, timer_elapsed,
                     });
                 }
-                let dot = items.iter().any(|i| i.kind == timers::Kind::Alarm && i.active())
-                    .then_some(led_midi::SEGMENTS.len()-1); // deg, справа вверху
+                let dot = None;
                 let digits = preview.as_ref().and_then(|i| match i.kind {
                     timers::Kind::Timer => Some(timer_digits(i.remaining(unix as i64) as f64)),
                     _ => timers::item_clock_hm(i.deadline(), now.time_zone()),
@@ -819,20 +772,7 @@ async fn run(f: Flags, store: settings::Store) {
             })
         }));
     }
-    {
-        // последние 10 секунд ближайшего таймера — отсчёт на кольце
-        let t = timers.clone();
-        leds.set_countdown_source(Box::new(move || {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
-            t.list()
-                .iter()
-                .filter(|i| i.kind == timers::Kind::Timer && i.enabled)
-                .map(|i| i.fire_at as f64 - now)
-                .filter(|left| *left > 0.0 && *left <= 10.0)
-                .reduce(f64::min)
-                .map(std::time::Duration::from_secs_f64)
-        }));
-    }
+
     if leds.available() {
         // Кто рисует кольцо, громкость и музыку: сама Алиса или Джарвис.
         let (l, st, m, t) = (leds.clone(), store.clone(), music.clone(), timers.clone());
@@ -843,7 +783,7 @@ async fn run(f: Flags, store: settings::Store) {
                     let wanted = st.with(settings::Settings::alice_draws);
                     draws = tokio::task::spawn_blocking(move || alice::ring_owner(wanted)).await.unwrap_or(false);
                 }
-                l.set_firmware(draws, m.alice_playing());
+                l.set_firmware(draws);
                 l.set_stopwatch(t.stopwatch.light());
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -1022,7 +962,6 @@ async fn run(f: Flags, store: settings::Store) {
     tokio::spawn(bluetooth::media::watch(Arc::downgrade(&engine)));
     #[cfg(unix)]
     speakervol::watch_night(store.clone(), engine.leds.clone());
-    quasar_state::spawn(music.clone());
     let _ = engine_cell.set(Arc::downgrade(&engine));
     {
         let home = home::Home::open(f.data.clone());
@@ -1221,13 +1160,6 @@ async fn run(f: Flags, store: settings::Store) {
                 e_mvol.upgrade().map_or(base, |e| e.alarm_music_volume(base))
             },
             move || e_scale.upgrade().map_or(1.0, |e| e.alarm_music_gain_scale()),
-        );
-        let e = Arc::downgrade(&engine);
-        let duck_store = store.clone();
-        music::alice_duck_loop(
-            music,
-            move || e.upgrade().is_some_and(|e| e.ducks_music()),
-            move || duck_store.with(|s| s.alice_duck),
         );
     }
     memory.set_summarizer(Some(engine.summarizer()));
@@ -1437,8 +1369,8 @@ async fn run(f: Flags, store: settings::Store) {
                 rt.spawn(async move { engine.trigger("двойное касание", 1.0) });
             }
             buttons::ButtonAction::Backlight => {
-                let on = app.engine.leds.toggle_backlight();
-                log::info!("кнопка: задняя подсветка {}", if on { "включена" } else { "выключена" });
+                // Задняя подсветка была только у Orion: на капсуле кнопки нет.
+                log::info!("кнопки: задней подсветки на этой колонке нет");
             }
             buttons::ButtonAction::BluetoothPair => {
                 let app = app.clone();

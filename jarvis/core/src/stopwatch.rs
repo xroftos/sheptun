@@ -179,7 +179,7 @@ impl State {
                 .paused
                 .is_some_and(|at| now - at < Duration::from_secs(5))
         {
-            Some(crate::led_midi::elapsed_digits(
+            Some(crate::led::elapsed_digits(
                 self.elapsed(now).as_secs_f64(),
             ))
         } else {

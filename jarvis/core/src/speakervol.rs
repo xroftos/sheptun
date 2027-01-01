@@ -17,7 +17,6 @@ use std::{
 
 // Cucumber output levels in dB relative to step 10. Level zero is always mute.
 const MIDI_DB: [f64;11] = [31.8,33.9,36.2,39.9,44.4,49.4,54.1,59.2,64.0,68.9,73.6];
-const MINI1_MASTER_PCT: [i64; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 /// VK Капсула: уровень 0..10 линейно в проценты синка PulseAudio — как в приложении Маруси.
 const CAPSULE_SINK_PCT: [i64; 11] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 fn volume_table() -> &'static [i64;11] {
@@ -27,8 +26,6 @@ fn volume_table() -> &'static [i64;11] {
             CAPSULE_SINK_PCT
         } else if std::path::Path::new("/sys/class/leds/cucumber:white:clock-a1").exists() {
             std::array::from_fn(|i| if i==0 {0} else {softvol_pct(MIDI_DB[i]-MIDI_DB[10])})
-        } else if crate::mini1::supported() {
-            MINI1_MASTER_PCT
         } else { DIRECT_MASTER_PCT }
     })
 }
@@ -101,7 +98,6 @@ pub fn master_level_from_pct(pct: i64) -> f64 {
         .unwrap_or(4.0)
 }
 
-static MINI1_ALICE_DIRECT: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct Vol {
@@ -714,21 +710,6 @@ pub fn parse_volume_line(b: &str) -> (Option<f64>, String) {
     (Some((v * 20.0).round() / 2.0), stamp) // 0.55 → 5.5
 }
 
-fn parse_mini1_arg(arg: &str) -> Result<String, String> {
-    if matches!(arg, "mute" | "unmute") {
-        Ok(arg.to_owned())
-    } else if let Some(pct) = arg.strip_suffix('%').and_then(|n| n.trim().parse::<i64>().ok()) {
-        Ok(crate::mini1::step(pct).to_string())
-    } else {
-        Err("неизвестная команда громкости Мини 1".into())
-    }
-}
-
-fn mini1_set_arg(arg: &str) -> Result<i64, String> {
-    let cmd = parse_mini1_arg(arg)?;
-    crate::mini1::master(Some(&cmd))
-}
-
 fn amixer_bin() -> &'static str {
     static BIN: OnceLock<&'static str> = OnceLock::new();
     BIN.get_or_init(|| {
@@ -875,9 +856,6 @@ fn capsule_set(arg: &str) -> Result<i64, String> {
 
 /// Регулятор Master в процентах.
 fn master_percent() -> Option<i64> {
-    if crate::mini1::has_master() {
-        return crate::mini1::master(None).ok().map(crate::mini1::pct);
-    }
     if crate::audio::capsule() {
         return sink_percent();
     }
@@ -892,9 +870,6 @@ fn master_percent() -> Option<i64> {
 
 /// Master и его уровень в дБ: «Playback 140 [55%] [-23.00dB]».
 fn master_state() -> Option<(i64, Option<f64>)> {
-    if crate::mini1::has_master() {
-        return crate::mini1::master(None).ok().map(|s| (crate::mini1::pct(s), None));
-    }
     if crate::audio::capsule() {
         let pct = sink_percent()?;
         return Some((pct, Some(sink_db(pct))));
@@ -1218,9 +1193,6 @@ pub fn duck_end() {
 /// Выставить Master одним запуском amixer и сразу узнать, какой процент получился
 /// (amixer печатает новое состояние; округление до шага регулятора видно только там).
 fn amixer_set_read(value: &str) -> Result<Option<i64>, String> {
-    if crate::mini1::has_master() {
-        return mini1_set_arg(value).map(|s| Some(crate::mini1::pct(s)));
-    }
     if crate::audio::capsule() {
         return capsule_set(value).map(Some);
     }
@@ -1229,10 +1201,6 @@ fn amixer_set_read(value: &str) -> Result<Option<i64>, String> {
 }
 
 fn amixer_set(args: &[&str]) -> Result<(), String> {
-    if crate::mini1::has_master() {
-        let arg = args.first().copied().ok_or("пустая команда громкости")?;
-        return mini1_set_arg(arg).map(|_| ());
-    }
     if crate::audio::capsule() {
         let arg = args.first().copied().ok_or("пустая команда громкости")?;
         return capsule_set(arg).map(|_| ());
@@ -1377,24 +1345,14 @@ pub fn is_muted() -> bool {
 }
 
 pub fn hardware_status() -> serde_json::Value {
-    let mini1 = crate::mini1::has_master();
-    let mini1_step = mini1.then(|| crate::mini1::master(None).ok()).flatten();
-    let master_pct = if mini1 {
-        mini1_step.map(crate::mini1::pct)
-    } else {
-        master_percent()
-    };
-    let backend = if mini1 {
-        "mini1-pcm"
-    } else if crate::audio::capsule() {
+    let master_pct = master_percent();
+    let backend = if crate::audio::capsule() {
         "pulse"
     } else {
         "amixer"
     };
     serde_json::json!({
         "backend": backend,
-        "mini1_supported": crate::mini1::supported(),
-        "mini1_step": mini1_step,
         "master_pct": master_pct,
         "level": speaker_volume(),
         "percent": speaker_percent(),
@@ -1471,14 +1429,6 @@ mod alarm_volume_tests {
         alarm.used_alice_fallback = true;
         alarm.set_manual_level(8, None);
         assert_eq!(alarm.restore_target(), Some(AlarmVolumeRestore::Alice(4)));
-    }
-
-    #[test]
-    fn mini1_direct_fallback_only_fires_when_ipc_is_silent() {
-        assert!(should_fallback_mini1_direct(true, false, false));
-        assert!(!should_fallback_mini1_direct(false, false, false));
-        assert!(!should_fallback_mini1_direct(true, true, false));
-        assert!(!should_fallback_mini1_direct(true, false, true));
     }
 
     #[test]
@@ -1792,27 +1742,11 @@ fn set_volume_internal(lvl: i64, refuse_alarm: bool, sync: bool) -> Result<(), S
     Ok(())
 }
 
-fn mini1_direct_active() -> bool {
-    crate::mini1::has_master() && MINI1_ALICE_DIRECT.load(Ordering::Acquire)
-}
-
-fn should_fallback_mini1_direct(has_mini1_master: bool, log_changed: bool, master_changed: bool) -> bool {
-    has_mini1_master && !log_changed && !master_changed
-}
-
-fn mini1_direct_fallback(lvl: i64) -> Result<i64, String> {
-    set_direct_volume(lvl)?;
-    if !MINI1_ALICE_DIRECT.swap(true, Ordering::AcqRel) {
-        log::info!("громкость: Алиса на Мини 1 не отреагировала на IPC, переключаюсь на прямое управление ALSA Master (mini1-pcm)");
-    }
-    Ok(lvl)
-}
-
 /// Поставить уровень громкости и дождаться подтверждения (для голосового инструмента set_speaker_volume).
 pub fn set_volume_verified(lvl: i64) -> Result<i64, String> {
     note_user_volume_change();
     let clamped = lvl.clamp(0, 10);
-    if is_alarm_vol_active() || !is_alice_available() || mini1_direct_active() {
+    if is_alarm_vol_active() || !is_alice_available() {
         let _write = VOLUME_WRITE.lock().unwrap();
         if let Some(res) = set_alarm_volume(clamped) {
             res?;
@@ -1849,7 +1783,7 @@ fn apply_volume_level(lvl: i64) -> Result<(), String> {
     if let Some(result) = set_alarm_volume(lvl) {
         return result;
     }
-    if is_alice_available() && !mini1_direct_active() {
+    if is_alice_available() {
         queue_alice_volume(lvl);
         return Ok(());
     }
@@ -1906,7 +1840,6 @@ fn worker() {
         let lvl = VOL.lock().unwrap().set.unwrap_or(0);
         let res = match alice::text(&format!("громкость {lvl}"), true) {
             Ok(()) => Ok(lvl),
-            Err(e) if crate::mini1::has_master() => mini1_direct_fallback(lvl),
             Err(e) => Err(e),
         };
         finish_with(res);
@@ -1923,11 +1856,7 @@ fn worker() {
         let pct0 = master_percent();
         if let Err(e) = alice::text(word, true) {
             log::info!("громкость: {e}");
-            if crate::mini1::has_master() {
-                finish_with(mini1_direct_fallback(lvl));
-            } else {
-                finish_with(Err(e));
-            }
+            finish_with(Err(e));
             return;
         }
         let mut changed = false;
@@ -1953,37 +1882,12 @@ fn worker() {
         if !changed {
             let lvl = VOL.lock().unwrap().set.unwrap_or(0);
             log::info!("громкость: шаг «{word}» не сработал — прошу у Алисы «громкость {lvl}»");
-            let (_, fb_stamp0) = alice_volume_log();
-            let fb_pct0 = master_percent();
+            let _ = alice_volume_log();
+            let _ = master_percent();
             if let Err(e) = alice::text(&format!("громкость {lvl}"), true) {
                 log::info!("громкость: {e}");
-                if crate::mini1::has_master() {
-                    finish_with(mini1_direct_fallback(lvl));
-                } else {
-                    finish_with(Err(e));
-                }
+                finish_with(Err(e));
                 return;
-            }
-            if crate::mini1::has_master() {
-                let target_pct = direct_master_pct(lvl);
-                let (mut log_changed, mut master_changed) = (false, fb_pct0 == Some(target_pct));
-                for _ in 0..15 {
-                    std::thread::sleep(Duration::from_millis(100));
-                    if alice_volume_log().1 != fb_stamp0 {
-                        log_changed = true;
-                        break;
-                    }
-                    if let (Some(p), Some(p0)) = (master_percent(), fb_pct0)
-                        && p != p0
-                    {
-                        master_changed = true;
-                        break;
-                    }
-                }
-                if should_fallback_mini1_direct(true, log_changed, master_changed) {
-                    finish_with(mini1_direct_fallback(lvl));
-                    return;
-                }
             }
             finish();
             return;
@@ -2415,12 +2319,7 @@ pcm.dmix_spk {
     }
 
     #[test]
-    fn mini1_arg_parser_and_hardware_status_work() {
-        assert_eq!(parse_mini1_arg("mute").as_deref(), Ok("mute"));
-        assert_eq!(parse_mini1_arg("unmute").as_deref(), Ok("unmute"));
-        assert_eq!(parse_mini1_arg("20%").as_deref(), Ok("6"));
-        assert_eq!(parse_mini1_arg("100%").as_deref(), Ok("32"));
-        assert!(parse_mini1_arg("bad").is_err());
+    fn hardware_status_is_sane() {
         let st = hardware_status();
         assert!(st["backend"].is_string());
         assert!(st["muted"].is_boolean());

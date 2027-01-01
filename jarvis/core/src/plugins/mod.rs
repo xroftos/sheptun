@@ -2379,7 +2379,6 @@ impl Host {
             match rt.command_outcome_state_with_speaker(request, speaker).await {
                 (CommandOutcome::Handled(a), state) => {
                     if id == "weather" {
-                        crate::led::show_weather_text(&a);
                     }
                     return (CommandOutcome::Handled(a), Some((id, state)));
                 }

@@ -65,8 +65,7 @@ impl St {
             .clock_fn
             .as_ref()
             .and_then(|f| f())
-            .is_some_and(|r| r.timer || r.timer_elapsed.is_some())
-            || self.countdown_fn.as_ref().and_then(|f| f()).is_some();
+            .is_some_and(|r| r.timer || r.timer_elapsed.is_some());
         self.midi.plugin_ring.timer_checked = Some((now, busy));
         busy
     }
@@ -81,11 +80,8 @@ impl St {
             && !self.firmware_music
             && !self.midi.plugin_ring.alice_music
             && !self.midi.alice_timer
-            && !self.midi.timer_signal
             && self.vol_flash.is_none()
             && self.midi.plugin_ring.volume_until.is_none_or(|t| t <= now)
-            && self.lamp.is_none()
-            && self.ring_clip.is_none()
             && self.stopwatch.is_none()
             && !self.plugin_timer_busy(now)
     }
@@ -343,7 +339,6 @@ mod tests {
             "stock",
             "timer",
             "alice_timer",
-            "countdown",
             "volume",
         ] {
             let (dir, leds) = plum_fixture();
@@ -375,7 +370,6 @@ mod tests {
                     }))
                 }
                 "alice_timer" => st.midi.alice_timer = true,
-                "countdown" => st.countdown_fn = Some(Box::new(|| Some(Duration::from_secs(2)))),
                 "volume" => st.midi.plugin_ring.volume_until = Some(t + Duration::from_secs(1)),
                 _ => unreachable!(),
             }
@@ -409,7 +403,7 @@ mod tests {
                 "timer" => leds.set_alice_timer(true),
                 "alarm" => leds.set(Mode::Alarm),
                 // Stock music wins even if stock visualizations are off.
-                "stock" => leds.set_firmware(false, true),
+                "stock" => leds.set_firmware(true),
                 "plugin-stop" => leds.release_plugin_on_playback_stop(),
                 _ => unreachable!(),
             }

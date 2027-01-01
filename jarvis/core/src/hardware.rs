@@ -32,8 +32,6 @@ pub fn station_model() -> &'static Model {
 /// infer charge from voltage, attached Bluetooth devices or previous readings.
 pub fn battery_percent(model: &str) -> Option<u8> {
     if model != "mini3pro" { return None; }
-    #[cfg(target_os = "linux")]
-    if let Some(charge) = crate::cradle::current() { return Some(charge.level); }
     read_capacity(std::path::Path::new("/sys/class/power_supply"))
 }
 
@@ -48,10 +46,7 @@ fn read_capacity(root: &std::path::Path) -> Option<u8> {
 }
 
 pub fn charger_connected() -> Option<bool> {
-    #[cfg(target_os = "linux")]
-    { crate::cradle::current().map(|charge| charge.plugged) }
-    #[cfg(not(target_os = "linux"))]
-    { None }
+    None
 }
 
 pub fn has_battery() -> bool {
@@ -60,10 +55,6 @@ pub fn has_battery() -> bool {
 
 pub fn request_battery() -> (Option<u8>, Option<bool>) {
     if !has_battery() { return (None, None); }
-    #[cfg(target_os = "linux")]
-    if let Some(charge) = crate::cradle::request() {
-        return (Some(charge.level), Some(charge.plugged));
-    }
     (read_capacity(std::path::Path::new("/sys/class/power_supply")), None)
 }
 

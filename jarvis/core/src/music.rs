@@ -1,6 +1,5 @@
 //! Общий интерфейс музыки. Поиск, аккаунт и декодирование принадлежат модулю-провайдеру.
 use crate::{
-    alice_music::AliceMusic,
     fastcmd,
     plugins::{Host, MusicProvider},
 };
@@ -193,7 +192,6 @@ pub struct Music {
     data_dir: OnceLock<PathBuf>,
     provider_names: Mutex<HashMap<String, String>>,
     recent: Mutex<RecentLedger>,
-    pub alice: Mutex<AliceMusic>,
     button: Mutex<Button>,
     cancel: tokio::sync::watch::Sender<u64>,
     playing_tx: tokio::sync::watch::Sender<bool>,
@@ -221,7 +219,6 @@ impl Default for Music {
             data_dir: OnceLock::new(),
             provider_names: Mutex::default(),
             recent: Mutex::default(),
-            alice: Mutex::default(),
             button: Mutex::default(),
             cancel: tokio::sync::watch::channel(0).0,
             playing_tx: tokio::sync::watch::channel(false).0,
@@ -585,12 +582,8 @@ impl Music {
         self.state.lock().unwrap().playing
     }
 
-    pub(crate) fn alice_playing(&self) -> bool {
-        self.alice.lock().unwrap().playing()
-    }
-
     pub(crate) fn local_playing(&self) -> bool {
-        self.state.lock().unwrap().playing || self.alice.lock().unwrap().playing()
+        self.state.lock().unwrap().playing
     }
 
     #[cfg(unix)]
@@ -603,12 +596,7 @@ impl Music {
         if state.playing {
             return track_title(&state.cur);
         }
-        let alice = self.alice.lock().unwrap();
-        if alice.playing() {
-            alice.title().to_owned()
-        } else {
-            String::new()
-        }
+        String::new()
     }
 
     pub(crate) fn playing_display(&self) -> Option<RemoteDisplay> {
@@ -675,16 +663,6 @@ impl Music {
                     .map(str::trim)
                     .filter(|t| !t.is_empty())
                     .map(str::to_owned),
-            });
-        }
-        drop(state);
-        let alice = self.alice.lock().unwrap();
-        if alice.playing() {
-            let (pos, dur) = alice.progress()?;
-            return Some(PlaybackProgress {
-                pos,
-                dur,
-                ..Default::default()
             });
         }
         None
@@ -820,12 +798,7 @@ impl Music {
             }
             return Some(PlayingCover { source, track_id, url });
         }
-        let alice = self.alice.lock().unwrap();
-        alice.playing().then(|| PlayingCover {
-            source: "alice".into(),
-            track_id: String::new(),
-            url: alice.cover(),
-        })
+        None
     }
 
     pub(crate) async fn player_cover(host: &Host, playing: &PlayingCover) -> Option<String> {
@@ -848,32 +821,6 @@ impl Music {
                 .unwrap()
                 .is_some_and(|at| at.elapsed() < LOCAL_RESUME_WINDOW);
         local_recent
-            || self
-                .alice
-                .lock()
-                .unwrap()
-                .paused_since()
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(120))
-    }
-
-    /// Слушается ли команд плеер Алисы, а не плагин. Главный тот, кто играет,
-    /// а когда на паузе оба — тот, кого остановили последним.
-    pub(crate) fn use_alice(&self) -> bool {
-        let own = self.state.lock().unwrap();
-        let own_paused = *self.paused_at.lock().unwrap();
-        let alice = self.alice.lock().unwrap();
-        if own.playing || alice.playing() {
-            return !own.playing;
-        }
-        let Some(alice_paused) = alice.paused_since() else { return false };
-        // «Дальше» после предложенного плагином трека — ответ плагину.
-        !own.active || (!own.proposal && own_paused.is_some_and(|at| alice_paused > at))
-    }
-
-    pub async fn alice_control(&self, op: &str, args: &Value) -> Result<(), String> {
-        let cmd = self.alice.lock().unwrap().command(op, args)?;
-        if cmd.is_empty() { return Ok(()); }
-        tokio::task::spawn_blocking(move || crate::alice::text(&cmd, true)).await.map_err(|e| e.to_string())?
     }
 
     pub(crate) fn resolve_provider(&self, host: &Host, requested: Option<&str>) -> Result<MusicProvider, String> {
@@ -938,7 +885,7 @@ impl Music {
         // На паузе не основной источник: просят музыку, а не продолжение старого трека.
         let other_paused = self.active_provider_id().is_some_and(|id| id != preferred)
             && host.music_providers().iter().any(|p| p.id == preferred);
-        if (self.state().paused && !other_paused) || self.use_alice() {
+        if self.state().paused && !other_paused {
             // Основной источник продолжаем, даже если Алису остановили позже него.
             let main = self.active_provider_id().filter(|id| *id == preferred && self.state().paused);
             return self.transport_with_source(host, main.as_deref(), "resume", Value::Null).await;
@@ -1008,21 +955,6 @@ impl Music {
         args: Value,
     ) -> Result<(), String> {
         let removed_like = op == "like" && args["liked"] == false;
-        if source.is_none()
-            && self.use_alice()
-            && matches!(op, "pause" | "resume" | "next" | "prev" | "stop" | "seek" | "related" | "like" | "dislike")
-        {
-            if matches!(op, "resume" | "next" | "prev" | "related") {
-                self.phone.yield_to_local().await?;
-            }
-            if !matches!(op, "like" | "dislike") {
-                self.bump_transport_seq();
-            }
-            if !removed_like { crate::led::transport_event(op); }
-            self.alice_control(op, &args).await?;
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            return Ok(());
-        }
         let switch_active = matches!(
             op,
             "play" | "play_id" | "play_liked" | "play_playlist" | "play_album" | "account_wave" | "propose" | "resume_saved" | "queue_play"
@@ -1068,7 +1000,6 @@ impl Music {
 
     async fn pause_local(&self, host: &Host) {
         self.bump_transport_seq();
-        let pause_alice = self.alice.lock().unwrap().playing();
         let active_target = self.active_provider_id().and_then(|id| host.music_provider(&id));
         self.cancel.send_modify(|n| *n = n.wrapping_add(1));
         let pause_plugins = async {
@@ -1084,9 +1015,7 @@ impl Music {
                 .await;
             }
         };
-        let _ = tokio::join!(pause_plugins, async {
-            if pause_alice { let _ = self.alice_control("pause", &Value::Null).await; }
-        });
+        pause_plugins.await;
     }
 
     pub async fn stop_all(&self, host: &Host) {
@@ -1094,7 +1023,6 @@ impl Music {
             let _ = self.phone.control("pause", false).await;
         }
         self.bump_transport_seq();
-        let stop_alice = self.alice.lock().unwrap().active();
         let providers = host.music_providers();
         self.cancel.send_modify(|n| *n = n.wrapping_add(1));
         *self.active_provider.lock().unwrap() = None;
@@ -1104,9 +1032,7 @@ impl Music {
                 .request("music", json!({"op": "stop", "args": Value::Null}), Duration::from_secs(3))
                 .await;
         }));
-        let _ = tokio::join!(stop_plugins, async {
-            if stop_alice { let _ = self.alice_control("stop", &Value::Null).await; }
-        });
+        stop_plugins.await;
     }
 
     pub async fn cancel_loading(&self, host: &Host) {
@@ -1121,26 +1047,10 @@ impl Music {
         }
     }
 
-    pub async fn alice_started(&self, host: &Host) {
-        let from_button = {
-            let mut button = self.button.lock().unwrap();
-            let from_button = button.at.is_some_and(|at| at.elapsed() < Duration::from_secs(4));
-            if !from_button { button.youtube_pause = false; }
-            from_button
-        };
-        if from_button {
-            let playing = self.alice.lock().unwrap().playing();
-            if playing { let _ = self.alice_control("pause", &Value::Null).await; }
-        } else if self.state().playing {
-            let _ = self.call(host, "pause", Value::Null).await;
-        }
-    }
-
     pub async fn pause_button(&self, host: &Host) {
         if self.phone.selected() { return; }
         let next = {
             let youtube = self.state.lock().unwrap();
-            let alice = self.alice.lock().unwrap();
             let mut button = self.button.lock().unwrap();
             // одно нажатие приходит дважды: с кнопки и строкой «Toggle play/pause» из журнала Алисы (#63)
             if button.at.is_some_and(|at| at.elapsed() < Duration::from_millis(1000)) {
@@ -1150,7 +1060,7 @@ impl Music {
                 button.at = Some(Instant::now());
                 button.youtube_pause = true;
                 "pause"
-            } else if youtube.paused && !alice.playing() && (button.youtube_pause || alice.paused_since().is_none()) {
+            } else if youtube.paused {
                 button.at = Some(Instant::now());
                 button.youtube_pause = false;
                 "resume"
@@ -1431,9 +1341,8 @@ impl Music {
             }
         }
         let enqueue = op == "enqueue" || (switch_active && args["queue"] == true);
-        if enqueue && (self.alice.lock().unwrap().playing()
-            || (self.active_provider_id().is_some_and(|id| id != target.id)
-                && self.state.lock().unwrap().active))
+        if enqueue && (self.active_provider_id().is_some_and(|id| id != target.id)
+                && self.state.lock().unwrap().active)
         {
             return Err("Для добавления в очередь выберите сервис, который сейчас играет".into());
         }
@@ -1448,9 +1357,6 @@ impl Music {
             self.cancel.send_modify(|n| *n = n.wrapping_add(1));
         }
         if switch_active {
-            if self.alice.lock().unwrap().playing() {
-                let _ = self.alice_control("pause", &Value::Null).await;
-            }
             let prev_id = self.active_provider_id();
             if let Some(prev_id) = prev_id
                 && prev_id != target.id
@@ -1600,9 +1506,6 @@ impl Music {
             .await;
         }
         *self.active_provider.lock().unwrap() = Some(provider_id.to_owned());
-        if st.playing && self.alice.lock().unwrap().playing() {
-            let _ = self.alice_control("pause", &Value::Null).await;
-        }
         if st.playing || st.active {
             self.record_recent(&target.id, Some(&target.name), &st.cur);
         }
@@ -1624,9 +1527,6 @@ impl Music {
         let state_val = out.get("state").filter(|v| !v.is_null()).unwrap_or(&out);
         if let Ok(st) = serde_json::from_value::<Remote>(state_val.clone()) {
             self.event_from(&target.id, "music.state", json!(st));
-            if !was_playing && st.playing && self.alice.lock().unwrap().playing() {
-                let _ = self.alice_control("pause", &Value::Null).await;
-            }
             if !st.active && !st.playing && self.active_provider_id().as_deref() == Some(target.id.as_str()) {
                 *self.active_provider.lock().unwrap() = None;
             }
@@ -1749,13 +1649,6 @@ impl Music {
             obj.insert("history".into(), Value::Array(merged_history.clone()));
             obj.insert("sources".into(), Value::Array(sources.clone()));
             obj.insert("preferred".into(), Value::String(preferred.clone()));
-        }
-        if self.use_alice() {
-            let mut alice = self.alice.lock().unwrap().snapshot();
-            alice["history"] = Value::Array(merged_history);
-            alice["sources"] = Value::Array(sources);
-            alice["preferred"] = Value::String(preferred);
-            return alice;
         }
         music
     }
@@ -2082,15 +1975,6 @@ impl Music {
             && match_source_hint(&host.music_providers(), text).is_none()
             && let Some(result) = self.phone_command(op).await {
             return Some(result.map(str::to_owned).unwrap_or_else(|e| e));
-        }
-        if self.use_alice() && let Some((op, args, answer)) = &command {
-            if *op == "status" { return Some(self.alice.lock().unwrap().description()); }
-            if *op == "upcoming" { return Some("Очередь Алисы мне не видна.".into()); }
-            return Some(match self.alice_control(op, args).await {
-                Ok(()) if *op == "related" => "Переключаю трек.".into(),
-                Ok(()) => (*answer).into(),
-                Err(e) => format!("Не получилось: {e}"),
-            });
         }
         if self.state().proposal {
             match self.call(host, "respond", json!({"text":text})).await {
@@ -3139,9 +3023,6 @@ impl Music {
                 }
             }
         }
-        if self.alice.lock().unwrap().playing() {
-            return Err("Сейчас играет музыка Алисы — для будильника включите трек в Яндекс Музыке или YouTube.".into());
-        }
         if active_or_recent
             && let Err(e) = alarm_stream_from_track(provider_id.as_deref(), &st.cur)
         {
@@ -3235,76 +3116,6 @@ pub fn volume_loop(
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     });
-}
-
-/// Музыка Алисы на время разговора с Джарвисом становится тише (громкостью её плеера
-/// Джарвис не управляет, поэтому убавляется Master, а голос Джарвиса идёт мимо него).
-pub fn alice_duck_loop(music: Arc<Music>, talking: impl Fn() -> bool + Send + 'static, enabled: impl Fn() -> bool + Send + 'static) {
-    tokio::spawn(async move {
-        let mut hold = AliceDuck::default();
-        loop {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            let alice_playing = music.alice.lock().unwrap().playing();
-            let own_music = music.state().playing;
-            let ducked = crate::speakervol::is_ducked();
-            match hold.step(enabled(), talking(), alice_playing, own_music, ducked, Instant::now()) {
-                Some(DuckAction::Duck) => {
-                    if tokio::task::spawn_blocking(crate::speakervol::duck_begin).await.unwrap_or(false) {
-                        log::info!("музыка Алисы: тише на время разговора");
-                    }
-                }
-                Some(DuckAction::Restore) => {
-                    crate::speakervol::duck_release();
-                    log::info!("музыка Алисы: разговор закончен, плавно возвращаю громкость");
-                }
-                None => {}
-            }
-        }
-    });
-}
-
-#[derive(Debug, PartialEq)]
-enum DuckAction {
-    Duck,
-    Restore,
-}
-
-#[derive(Default)]
-struct AliceDuck {
-    talking: bool,
-    idle_since: Option<Instant>,
-}
-
-impl AliceDuck {
-    const RESTORE_AFTER: Duration = Duration::from_millis(1000);
-
-    /// Приглушаем только в начале разговора: музыку, которую Алиса включила по просьбе
-    /// в этом же разговоре, не трогаем. Громкость возвращаем, когда разговор закончился
-    /// (приглушить мог и плеер Джарвиса перед первой фразой — смотрим на `ducked`).
-    /// `enabled` — настройка «Приглушать музыку Алисы»: выключена — не приглушаем,
-    /// а если уже приглушено (настройку выключили на лету) — сразу возвращаем.
-    fn step(&mut self, enabled: bool, talking: bool, alice_playing: bool, own_music: bool, ducked: bool, now: Instant) -> Option<DuckAction> {
-        let started = talking && !self.talking;
-        self.talking = talking;
-        if !enabled {
-            self.idle_since = None;
-            return ducked.then_some(DuckAction::Restore);
-        }
-        if talking {
-            self.idle_since = None;
-            return (started && alice_playing && !own_music && !ducked).then_some(DuckAction::Duck);
-        }
-        if !ducked {
-            self.idle_since = None;
-            return None;
-        }
-        let since = *self.idle_since.get_or_insert(now);
-        if now.duration_since(since) < Self::RESTORE_AFTER {
-            return None;
-        }
-        self.idle_since = None;
-        Some(DuckAction::Restore)
-    }
 }
 
 pub fn played_music_title(tool_name: &str, result: &str) -> Option<String> {
@@ -3779,67 +3590,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alice_music_ducks_for_talk_and_restores_after() {
-        let t0 = Instant::now();
-        let at = |ms| t0 + Duration::from_millis(ms);
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(true, true, true, false, false, at(0)), Some(DuckAction::Duck));
-        assert_eq!(h.step(true, true, true, false, true, at(100)), None);
-        // короткий провал между репликами громкость не возвращает
-        assert_eq!(h.step(true, false, true, false, true, at(200)), None);
-        assert_eq!(h.step(true, true, true, false, true, at(700)), None);
-        assert_eq!(h.step(true, false, true, false, true, at(800)), None);
-        assert_eq!(h.step(true, false, true, false, true, at(1900)), Some(DuckAction::Restore));
-        assert_eq!(h.step(true, false, true, false, false, at(2000)), None);
-        // «выключи музыку» в разговоре: громкость всё равно возвращается
-        assert_eq!(h.step(true, true, true, false, false, at(4000)), Some(DuckAction::Duck));
-        assert_eq!(h.step(true, false, false, false, true, at(4100)), None);
-        assert_eq!(h.step(true, false, false, false, true, at(5200)), Some(DuckAction::Restore));
-    }
-
-    #[test]
-    fn alice_duck_disabled_never_ducks_and_restores_at_once() {
-        let t0 = Instant::now();
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(false, true, true, false, false, t0), None);
-        assert_eq!(h.step(false, true, true, false, false, t0 + Duration::from_millis(100)), None);
-        assert_eq!(h.step(false, false, true, false, false, t0 + Duration::from_secs(3)), None);
-        // настройку выключили, пока музыка приглушена: громкость возвращается сразу
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(true, true, true, false, false, t0), Some(DuckAction::Duck));
-        assert_eq!(h.step(false, true, true, false, true, t0 + Duration::from_millis(100)), Some(DuckAction::Restore));
-        // включили обратно в том же разговоре: заново не приглушаем до следующего
-        assert_eq!(h.step(true, true, true, false, false, t0 + Duration::from_millis(200)), None);
-    }
-
-    #[test]
-    fn alice_music_ducked_by_player_is_restored_after_talk() {
-        let t0 = Instant::now();
-        let mut h = AliceDuck::default();
-        // плеер Джарвиса приглушил сам перед «Да?»: цикл второй раз не приглушает, но возвращает
-        assert_eq!(h.step(true, true, true, false, true, t0), None);
-        assert_eq!(h.step(true, false, true, false, true, t0 + Duration::from_millis(100)), None);
-        assert_eq!(h.step(true, false, true, false, true, t0 + Duration::from_millis(1200)), Some(DuckAction::Restore));
-    }
-
-    #[test]
-    fn alice_music_started_during_talk_is_left_alone() {
-        let t0 = Instant::now();
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(true, true, false, false, false, t0), None);
-        // «Джарвис, включи мою волну»: Алиса заиграла посреди разговора
-        assert_eq!(h.step(true, true, true, false, false, t0 + Duration::from_millis(500)), None);
-        assert_eq!(h.step(true, false, true, false, false, t0 + Duration::from_secs(3)), None);
-        // играет музыка Джарвиса: её приглушает свой плеер, Master не трогаем
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(true, true, true, true, false, t0), None);
-        // не удалось приглушить (другая колонка): возвращать нечего
-        let mut h = AliceDuck::default();
-        assert_eq!(h.step(true, true, true, false, false, t0), Some(DuckAction::Duck));
-        assert_eq!(h.step(true, false, true, false, false, t0 + Duration::from_secs(3)), None);
-    }
-
-    #[test]
     fn parses_controls_without_catching_questions() {
         assert!(command("расскажи как перемотать фильм").is_none());
         // Источник звука меняет плагин колонки, а не команда «следующий трек».
@@ -3848,8 +3598,7 @@ mod tests {
             "переключи музыку на Алису", "переключись на Spotify", "режим Спотифай", "режим Яндекс",
             "музыку на Спотифай", "музыку на Яндекс", "вернись на Алису",
         ] {
-            assert!(command(text).is_none() && parse_play_intent(text).is_none(), "{text}");
-            assert!(!crate::multiroom::house::matches(text) && crate::led::lamp_voice(text).is_none(), "{text}");
+            assert!(command(text).is_none() && parse_play_intent(text).is_none() && !crate::multiroom::house::matches(text), "{text}");
         }
         for text in ["переключи музыку", "переключи музыку на следующую", "переключи музыку на другую",
             "переключи музыку на ютубе", "переключи трек", "переключи песню на Spotify"] {
@@ -3877,122 +3626,12 @@ mod tests {
         assert!(!m.state().active);
     }
 
-    #[test]
-    fn foreground_player_owns_controls() {
-        let m = Music::default();
-        m.alice.lock().unwrap().main_log(r#"event=track_start, payload={"id":"42"}"#);
-        assert!(m.use_alice());
-        m.event("music.state", json!({"playing":true,"active":true}));
-        assert!(!m.use_alice());
-        m.event("music.state", json!({"paused":true,"active":true}));
-        assert!(m.use_alice());
-        // Алису остановили последней: «продолжи» и «дальше» достаются ей, а не старой паузе плагина.
-        tick();
-        m.alice.lock().unwrap().media_log("[audio stream=42] pause (position 2000)");
-        assert!(m.use_alice());
-        // Предложенный плагином трек ждёт ответа «да» или «дальше».
-        m.event("music.state", json!({"paused":true,"active":true,"proposal":true}));
-        assert!(!m.use_alice());
-    }
 
     /// Часы Windows не различают соседние мгновения.
     fn tick() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    #[test]
-    fn last_paused_player_gets_the_commands() {
-        let play = r#"event=track_start, payload={"id":"42"}"#;
-        let pause = "[audio stream=42] pause (position 2000)";
-        let m = Music::default();
-        let own = |v: Value| m.event("music.state", v);
-        let alice = |line: &str| {
-            let mut a = m.alice.lock().unwrap();
-            a.main_log(line);
-            a.media_log(line);
-        };
-        // Сначала остановили Алису, потом плагин.
-        alice(play);
-        alice(pause);
-        tick();
-        own(json!({"playing":true,"active":true}));
-        own(json!({"paused":true,"active":true}));
-        assert!(!m.use_alice());
-        // Повторы о старых паузах порядок не меняют, чьи бы они ни были.
-        tick();
-        alice("[audio stream=42] Notification: Paused");
-        alice(r#"event=track_finished, payload={"id":"42","reason":"cancel"}"#);
-        assert!(!m.use_alice());
-        // Теперь наоборот: последней замолчала Алиса.
-        alice(play);
-        assert!(m.use_alice());
-        alice(pause);
-        assert!(m.use_alice());
-        tick();
-        own(json!({"paused":true,"active":true,"pos":5}));
-        assert!(m.use_alice());
-        // Плагин ещё готовит трек: он главнее чужой паузы.
-        own(json!({"active":true}));
-        assert!(!m.use_alice());
-        own(json!({}));
-        assert!(m.use_alice());
-    }
-
-    #[cfg(feature = "lua")]
-    #[tokio::test]
-    async fn continue_leaves_the_plugin_alone_when_alice_was_paused_last() {
-        let dir = std::env::temp_dir().join(format!("jarvis-last-{}", crate::settings::rand_hex(6)));
-        let pdir = dir.join("plugins/spotify");
-        std::fs::create_dir_all(&pdir).unwrap();
-        std::fs::write(
-            pdir.join("plugin.json"),
-            json!({"id":"spotify","name":"Spotify","version":"0.1.0","kind":"lua","category":"media",
-                "main":"main.lua","provides":["music"]}).to_string(),
-        ).unwrap();
-        std::fs::write(pdir.join("main.lua"), r#"
-            local s = {active=true, paused=true, cur={ID="1", Title="Трек"}}
-            return { music = function(req)
-                if req.op == "resume" then s.playing = true; s.paused = false
-                elseif req.op == "pause" then s.playing = false; s.paused = true end
-                return {state=s}
-            end }
-        "#).unwrap();
-        std::fs::write(dir.join("plugins.json"), r#"{"spotify":{"enabled":true}}"#).unwrap();
-        let host = Host::new(dir.clone(), crate::plugins::Hooks::default());
-        host.load().await;
-        let m = Music::default();
-        m.call(&host, "pause", Value::Null).await.unwrap();
-        assert!(m.state().paused);
-        tick();
-        {
-            let mut alice = m.alice.lock().unwrap();
-            alice.main_log(r#"event=track_start, payload={"id":"42"}"#);
-            alice.media_log("[audio stream=42] pause (position 2000)");
-        }
-        // Алисы рядом с тестами нет, поэтому сам ответ не важен: плагин должен молчать.
-        for op in ["resume", "next", "prev"] {
-            let _ = m.transport(&host, op, Value::Null).await;
-            assert!(m.state().paused && !m.state().playing, "{op}");
-        }
-        for text in ["Джарвис, продолжи", "продолжить", "продолжить музыку", "дальше", "предыдущий трек"] {
-            assert!(m.control(&host, text).await.is_some(), "{text}");
-            assert!(m.state().paused && !m.state().playing, "{text}");
-        }
-        assert_eq!(m.control(&host, "что играет").await.unwrap(), "На паузе Яндекс Музыка.");
-        // Плагин остановили позже: теперь продолжает он.
-        m.call(&host, "resume", Value::Null).await.unwrap();
-        tick();
-        m.call(&host, "pause", Value::Null).await.unwrap();
-        for text in ["Джарвис, продолжи", "продолжить"] {
-            assert_eq!(m.control(&host, text).await.as_deref(), Some("Продолжаю."), "{text}");
-            assert!(m.state().playing, "{text}");
-            m.call(&host, "pause", Value::Null).await.unwrap();
-        }
-        m.transport(&host, "resume", Value::Null).await.unwrap();
-        assert!(m.state().playing);
-        host.stop_all().await;
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     #[test]
     fn model_stop_words_stop_music_but_not_other_devices() {

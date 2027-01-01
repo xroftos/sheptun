@@ -115,7 +115,6 @@ async fn summary_weather(plugins: &crate::plugins::Host) -> Option<String> {
         ).await;
         match result {
             Ok(Value::String(answer)) if !answer.trim().is_empty() => {
-                crate::led::show_weather_text(&answer);
                 log::info!("сводка после будильника: погода получена, попытка {attempt}");
                 return Some(answer);
             }

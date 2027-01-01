@@ -4,7 +4,7 @@
 //! публикует кадры, плагин читает готовое. Если подсветка музыки выключена, а плагин спрашивает,
 //! спектр считается по запросу, не чаще одного раза за кадр.
 
-use crate::led_midi::{LOGO, RING, Rgb};
+use crate::led::{LOGO, RING, Rgb};
 use crate::music_meter::{BANDS, Meter, Sound};
 use serde_json::{Value, json};
 use std::{

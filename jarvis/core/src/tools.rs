@@ -21,23 +21,6 @@ fn def(name: &str) -> Value {
     DEFS.get(name).cloned().unwrap_or(Value::Null)
 }
 
-fn lamp_ids(lamps: &[crate::led_scene::Lamp]) -> Vec<&'static str> {
-    lamps.iter().map(|lamp| lamp.id()).collect()
-}
-
-/// Лампы этой колонки. Про ночник и свечу модель не знает там, где их нет: иначе она не позовёт умный дом.
-fn lamp_def(lamps: &[crate::led_scene::Lamp]) -> Option<Value> {
-    if lamps.is_empty() { return None; }
-    let mut def = def("set_lamp");
-    if lamps != crate::led_scene::Lamp::ALL {
-        let ids: Vec<&str> = lamp_ids(lamps).into_iter().chain(["off"]).collect();
-        def["parameters"]["properties"]["lamp"]["enum"] = json!(ids);
-        let names: Vec<&str> = lamps.iter().map(|lamp| lamp.title()).collect();
-        def["description"] = json!(format!("Лампа на светодиодах самой колонки: {}. off — выключить. Ночник, свеча и другие лампы сюда не относятся.", names.join(", ")));
-    }
-    Some(def)
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct MusicPlayRequest {
     pub query: String,
@@ -1054,10 +1037,6 @@ impl Tools {
         if self.session_ctx.lock().unwrap().as_ref().is_some_and(|c| c.not_called.is_some()) {
             defs.push(def("not_for_me"));
         }
-        if self.store.with(|s| s.led.enabled && s.led.moods) && crate::led::moods_available() {
-            defs.push(def("show_mood"));
-        }
-        defs.extend(lamp_def(crate::led::lamps()));
         defs.extend(self.host.tools_except(skip_plugin));
         if self.has_token() && self.use_ch("yandex") && self.has_catalog().await {
             defs.push(def("smart_home"));
@@ -1071,7 +1050,6 @@ impl Tools {
         crate::stopwatch::parse(text, self.timers.as_ref().map(|tm| &tm.stopwatch)).is_some()
             || crate::multiroom::house::matches(text)
             || self.local_vacuum_room(text)
-            || crate::led::lamp_wanted(text)
             || crate::delayed::matches(text, &self.store.now())
             || crate::home::get().is_some_and(|h| crate::home::manage::matches(&h, text))
             || self.timers.as_ref().is_some_and(|tm| self.store.with(|s|
@@ -1081,7 +1059,7 @@ impl Tools {
     /// Модель и локальный разбор слышат одну фразу. Для таймеров и ночника решаем, кто её выполняет,
     /// иначе таймер ставится дважды. Возвращает готовый ответ модели, если команда уже у колонки.
     pub(crate) async fn taken_by_speaker(&self, name: &str, args: &str) -> Option<String> {
-        if !matches!(name, "schedule" | "delayed_action" | "set_lamp") {
+        if !matches!(name, "schedule" | "delayed_action") {
             return None;
         }
         let ctx = self.session_ctx.lock().unwrap().clone()?;
@@ -1156,7 +1134,7 @@ impl Tools {
         }
         // Просьбу с отсрочкой модель не должна выполнить сейчас другим инструментом.
         if matches!(name, "home_assistant" | "xiaomi_home" | "smart_life" | "smart_home" | "home_control"
-                | "alice_command" | "music_control" | "set_lamp" | "speaker_scenario")
+                | "alice_command" | "music_control" | "speaker_scenario")
             && self.session_ctx.lock().unwrap().as_ref()
                 .is_some_and(|c| crate::delayed::matches(&(c.user_turn)().text, &self.store.now()))
         {
@@ -1219,32 +1197,6 @@ impl Tools {
                         .collect::<Vec<_>>()
                         .join("\n\n")
                 }
-            };
-        }
-        if name == "set_lamp" {
-            let wanted = match field("lamp").as_str() {
-                "off" | "" => None,
-                other => match crate::led_scene::Lamp::parse(other) {
-                    Some(lamp) => Some(lamp),
-                    None => return format!("Неизвестная лампа. Доступны: {}, off.", lamp_ids(crate::led::lamps()).join(", ")),
-                },
-            };
-            return match crate::led::set_lamp(wanted) {
-                Ok(()) => match wanted {
-                    Some(lamp) => format!("Включено: {}. Скажи коротко.", lamp.title()),
-                    None => "Выключено. Скажи коротко.".into(),
-                },
-                Err(why) => format!("Не получилось: {why}."),
-            };
-        }
-        if name == "show_mood" {
-            let Some(mood) = crate::led_face::Mood::parse(&field("mood")) else {
-                return "Неизвестное настроение. Доступны: angry, kind, meh, happy, sad, surprised, love, laugh, sleepy.".into();
-            };
-            let seconds = a.get("seconds").and_then(Value::as_f64).unwrap_or(5.0).clamp(2.0, 12.0);
-            return match crate::led::show_mood(mood, Duration::from_secs_f64(seconds)) {
-                Ok(()) => "Показано. Продолжай отвечать, о подсветке не говори.".into(),
-                Err(why) => format!("Не показано: {why}. Продолжай отвечать."),
             };
         }
         if name == "home_control" {
@@ -1768,9 +1720,6 @@ impl Tools {
                 .filter(|turn| turn.turn_id != 0 && !turn.text.is_empty());
             if let Some(res) = self.host.call_tool_by(name, &args, speaker.as_ref(), turn.as_ref()).await {
                 log::info!("инструмент плагина {name} → {}", crate::plugins::clip(&res, 200));
-                if name == "get_weather" {
-                    crate::led::show_weather_text(&res);
-                }
                 return res;
             }
             return "Нет такого инструмента.".into();
@@ -2083,13 +2032,13 @@ mod tests {
             let mut ctx = test_voice_ctx(Arc::new(|| {}), None);
             ctx.called = Some(called.clone());
             let _guard = tools.enter_voice_session(ctx);
-            let args = r#"{"lamp":"фонарь"}"#;
-            assert!(tokio::time::timeout(Duration::from_millis(120), tools.call("set_lamp", args)).await.is_err(), "имя ещё ищут");
+            let args = r#"{"battery":""}"#;
+            assert!(tokio::time::timeout(Duration::from_millis(120), tools.call("get_battery_status", args)).await.is_err(), "имя ещё ищут");
             // Отложенная просьба и чат тем временем работают.
-            let chat = || ASKED.scope(String::new(), tools.call("set_lamp", args));
+            let chat = || ASKED.scope(String::new(), tools.call("get_battery_status", args));
             assert!(!tokio::time::timeout(Duration::from_millis(120), chat()).await.unwrap().contains("послышалось"));
             called.set(named).unwrap();
-            assert_eq!(tools.call("set_lamp", args).await.contains("послышалось"), !named);
+            assert_eq!(tools.call("get_battery_status", args).await.contains("послышалось"), !named);
             assert!(!chat().await.contains("послышалось"));
         }
         let _ = std::fs::remove_dir_all(dir);
@@ -2116,16 +2065,6 @@ mod tests {
             assert!(tools.call("not_for_me", "{}").await.contains(answer));
         }
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn model_knows_only_the_lamps_this_speaker_has() {
-        use crate::led_scene::Lamp;
-        assert!(lamp_def(&[]).is_none());
-        assert_eq!(lamp_def(Lamp::ALL).unwrap(), def("set_lamp"));
-        let lava = lamp_def(&[Lamp::Lava]).unwrap();
-        assert_eq!(lava["parameters"]["properties"]["lamp"]["enum"], json!(["lava", "off"]));
-        assert!(!lava["description"].as_str().unwrap().contains("candle"));
     }
 
     #[tokio::test]
@@ -2169,7 +2108,7 @@ mod tests {
 
     #[test]
     fn defs_load() {
-        for n in ["get_battery_status", "home_assistant", "xiaomi_home", "smart_life", "alice_command", "smart_home", "recall_conversation", "edit_memory", "get_context", "review_current_wake", "not_for_me", "end_conversation", "schedule", "bluetooth", "show_mood", "set_lamp", "delayed_action"] {
+        for n in ["get_battery_status", "home_assistant", "xiaomi_home", "smart_life", "alice_command", "smart_home", "recall_conversation", "edit_memory", "get_context", "review_current_wake", "not_for_me", "end_conversation", "schedule", "bluetooth", "delayed_action"] {
             assert_eq!(super::def(n)["name"], n, "{n}");
         }
         // Вопрос о громкости не должен её менять (#417): у чтения нет параметров, у установки уровень обязателен.

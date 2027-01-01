@@ -2903,9 +2903,6 @@ impl Engine {
                 }
             })
             .expect("поток движка");
-        if alice::supported() {
-            self.watch_alice();
-        }
     }
 
     /// Системное сообщение колонки: сразу локальный сигнал (без сети и ключей — подтверждение есть всегда),
@@ -3352,11 +3349,6 @@ impl Engine {
             self.execute_ha_phrase(&phrase, epoch);
             return true;
         }
-        if !alarm && let Some(reply) = crate::led::lamp_voice(&cmd) {
-            self.journal.note("подсветка",&text,&reply);
-            self.iot_earcon(&cmd,true);
-            return true;
-        }
         if !alarm && BUILTIN_PHRASES.contains(&crate::phrasespot::norm(&cmd).as_str()) {
             self.execute_ha_phrase(&crate::phrasespot::norm(&cmd), epoch);
             return true;
@@ -3572,12 +3564,6 @@ impl Engine {
                     );
                     return;
                 }
-                if op == "resume" && self.music.use_alice()
-                    && self.alice_interaction.lock().unwrap().resumes(Instant::now())
-                {
-                    log::info!("команды: «{phrase}» сказали Алисе — свою музыку она продолжит сама");
-                    return;
-                }
                 if !self.claim_voice_music_transport(op) {
                     log::info!("команды: «{phrase}» ({op}) уже выполнена — пропускаю дубль");
                     return;
@@ -3790,22 +3776,7 @@ impl Engine {
     }
 
     fn apply_station_step(&self, delta: i64) {
-        if crate::speakervol::is_alice_available() {
-            let next = (crate::speakervol::speaker_volume().unwrap_or(5) + delta).clamp(0, 10);
-            crate::speakervol::voice_step(delta);
-            self.leds.flash_volume(next);
-            self.alice_volume_cue(delta);
-        } else {
-            self.volume_step_feedback(crate::speakervol::step_volume(delta) as f64, delta);
-        }
-    }
-
-    /// Щелчок громкости, пока играет музыка Алисы: сама она в это время меняет громкость молча,
-    /// а без музыки щёлкает своим звуком.
-    fn alice_volume_cue(&self, dir: i64) {
-        if !self.music.alice_playing() || self.store.with(|s| s.dnd()) { return; }
-        self.cues.submit(&self.rt, self.data.clone(), crate::sounds::Sound::volume_step(dir),
-            Some((crate::speakervol::speaker_level(), dir)));
+        self.volume_step_feedback(crate::speakervol::step_volume(delta) as f64, delta);
     }
 
     /// Приглушать ли музыку. Прерванный разговор (быстрая фраза, «стоп») музыку не держит,
@@ -6308,7 +6279,7 @@ impl Engine {
                         || self.tools.local_vacuum_room(&command)
                         || (question.is_none() && crate::delayed::matches(&command, &self.store.now()))
                         || (question.is_none() && crate::home::get().is_some_and(|h| crate::home::manage::matches(&h, &command)))
-                        || crate::led::lamp_wanted(&command) || is_stop
+                        || is_stop
                         || set_alarm_music
                         || (question.is_none()
                             && ((!local_timers && schedule == fastcmd::AliceSchedule::Ready)
@@ -6693,17 +6664,6 @@ impl Engine {
         if let Some((id, answer)) = self.rt.block_on(self.host.voice_prefix_command(&cmd)) {
             quiet();
             note(&id, &answer);
-            return HandleResult::DoneSay(answer);
-        }
-        // «включи ночник», «включи лава-лампу», «зажги свечу» — до умного дома, иначе «лампу» уйдёт туда
-        if let Some(answer) = crate::led::lamp_voice(&cmd) {
-            quiet();
-            log::info!("Джарвис: «{text}» → подсветка ({from})");
-            note("подсветка", &answer);
-            if x.dialog().user_turns() == 1 {
-                self.iot_earcon(&cmd, true);
-                return HandleResult::Done;
-            }
             return HandleResult::DoneSay(answer);
         }
         if crate::music::is_set_current_track_as_alarm(&cmd) {
@@ -8228,88 +8188,6 @@ impl Engine {
         true
     }
 
-    /// Журнал maind: штатный споттер «Алиса» — Джарвис уступает.
-    fn watch_alice(self: &Arc<Self>) {
-        let w1 = Arc::downgrade(self);
-        let w2 = Arc::downgrade(self);
-        let last_jarvis_req = std::sync::Mutex::new(None::<Instant>);
-        let last_volume = std::sync::Mutex::new(None::<i64>);
-        self.leds.set_alice_timer(alice::last_display_timer());
-        alice::follow_logs(vec![
-            (alice::MAIND_LOG, Box::new(move |line| {
-                let Some(e) = w1.upgrade() else { return };
-                if let Some(shown) = alice::display_timer(line) {
-                    e.leds.set_alice_timer(shown);
-                }
-                if let Some(busy) = alice::ring_busy(line) { e.leds.lend_lamp(busy.then_some(ALICE_RING_MAX)); }
-                if is_jarvis_alice_log(line) {
-                    *last_jarvis_req.lock().unwrap() = Some(Instant::now());
-                }
-                e.observe_alice_interaction(line, Instant::now());
-                if let Some((volume, button)) = parse_alice_volume(line) {
-                    e.leds.lend_lamp(Some(ALICE_RING_VOLUME));
-                    let before = last_volume.lock().unwrap().replace(volume);
-                    let dir = if before.is_some_and(|old| volume < old) { -1 } else { 1 };
-                    // На Миди шкала прошивки 0..20, на дисплей попадает только она.
-                    e.leds.alice_volume(volume as f64 / 2.0, dir);
-                    if button && before != Some(volume) { e.alice_volume_cue(dir); }
-                }
-                if line.contains("Toggle play/pause") {
-                    if e.timers.is_ringing() {
-                        // Alice logs the same transport frame for voice and button.
-                        // Only the input-device handler can prove a physical press.
-                        if !e.alarm_blocks_voice() { let _ = e.dismiss_timer_button("кнопка"); }
-                    } else if crate::multiroom::follower_active() {
-                        e.music.suppress_alice_button();
-                    } else {
-                        e.rt.block_on(e.music.pause_button(&e.host));
-                    }
-                }
-                if let Some(op) = parse_alice_player_frame(line) {
-                    let from_jarvis = last_jarvis_req
-                        .lock()
-                        .unwrap()
-                        .is_some_and(|t| t.elapsed() < ALICE_SELF_REQ_WINDOW);
-                    if !from_jarvis && !e.music.phone.selected() && !(e.alarm_blocks_voice() && e.is_alarm_streaming()) {
-                        let st = e.music.state();
-                        if should_handle_alice_player_op(op, st.playing, st.paused, e.music.use_alice()) {
-                            if !e.claim_voice_music_transport(op) {
-                                log::info!("Джарвис: команда плеера Алисы ({op}) уже выполнена — пропускаю дубль");
-                            } else {
-                                log::info!("Джарвис: команда плеера Алисы → музыка: {op}");
-                                let args = if op == "like" {
-                                    serde_json::json!({"liked": true})
-                                } else {
-                                    serde_json::Value::Null
-                                };
-                                let e_cmd = e.clone();
-                                e.rt.clone().spawn(async move {
-                                    let _ = e_cmd.music.call(&e_cmd.host, op, args).await;
-                                });
-                            }
-                        }
-                    }
-                }
-                let (started, id) = e.music.alice.lock().unwrap().main_log(line);
-                if started || id.is_some() {
-                    e.rt.clone().spawn(async move {
-                        if started { e.music.alice_started(&e.host).await; }
-                        if let Some(id) = id
-                            && !e.music.alice.lock().unwrap().has_track(&id)
-                            && let Some(track) = crate::alice_music::lookup(&id).await
-                        {
-                            e.music.alice.lock().unwrap().set_track(&id, track);
-                        }
-                    });
-                }
-            })),
-            ("/data/quasar/daemons_logs/mediad.log", Box::new(move |line| {
-                let Some(e) = w2.upgrade() else { return };
-                let started = e.music.alice.lock().unwrap().media_log(line);
-                if started { e.rt.block_on(e.music.alice_started(&e.host)); }
-            })),
-        ]);
-    }
 }
 
 // Never synthesize pause/resume here. The user can stop, change tracks or
@@ -11239,42 +11117,6 @@ end}"#).unwrap();
         assert!(!focus.active(now));
     }
 
-    #[tokio::test]
-    async fn alice_continue_is_not_repeated_by_the_command_spotter() {
-        let dir = std::env::temp_dir().join(format!("jarvis-continue-{}", crate::settings::rand_hex(6)));
-        std::fs::create_dir_all(&dir).unwrap();
-        let engine = new_test_engine(&dir);
-        let claimed = || engine.last_music_cmd.lock().unwrap().take().map(|(op, _)| op);
-        engine.music.event("music.state", serde_json::json!({"paused":true,"active":true}));
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        {
-            let mut alice = engine.music.alice.lock().unwrap();
-            alice.main_log(r#"event=track_start, payload={"id":"42"}"#);
-            alice.media_log("[audio stream=42] pause (position 2000)");
-        }
-        let now = std::time::Instant::now();
-        let wake = "[alice_capability] onPhraseSpotted";
-        let frame = "Parsed frames=[personal_assistant.scenarios.player.continue]";
-        // «Алиса, продолжи»: она ещё слушает.
-        engine.observe_alice_interaction(wake, now);
-        for phrase in ["продолжи", "продолжить"] {
-            engine.on_command(phrase, None, super::Ear::Keen);
-            assert_eq!(claimed(), None, "{phrase}");
-        }
-        // Она уже поняла просьбу, но музыка ещё не пошла.
-        engine.observe_alice_interaction(frame, now);
-        engine.on_command("продолжи", None, super::Ear::Keen);
-        assert_eq!(claimed(), None);
-        assert!(!engine.alice_interaction.lock().unwrap().resumes(now + super::ALICE_SELF_REQ_WINDOW));
-        // «Алиса, пауза», а «продолжи» сказали уже без имени: передать просьбу некому, кроме нас.
-        engine.observe_alice_interaction(wake, now);
-        engine.observe_alice_interaction("Parsed frames=[personal_assistant.scenarios.player.pause]", now);
-        for phrase in ["продолжи", "продолжить"] {
-            engine.on_command(phrase, None, super::Ear::Keen);
-            assert_eq!(claimed(), Some("resume"), "{phrase}");
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     #[tokio::test]
     async fn alice_smart_home_yields_chat_without_stopping_or_restarting_music() {
@@ -11298,63 +11140,6 @@ end}"#).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
-    async fn watch_alice_player_frames_filter_dedupe_and_ignore_alice_music() {
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.player.pause]"),
-            Some("pause")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[foo, personal_assistant.scenarios.player.continue]"),
-            Some("resume")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.player.next_track]"),
-            Some("next")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.player.previous_track]"),
-            Some("prev")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.player.like]"),
-            Some("like")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.player.dislike]"),
-            Some("dislike")
-        );
-        assert_eq!(
-            super::parse_alice_player_frame("[info] Parsed frames=[personal_assistant.scenarios.music_play]"),
-            None
-        );
-
-        assert!(super::is_jarvis_alice_log("routeDirective foo via AliceCapability, vins=jarvis-123"));
-        assert!(super::is_jarvis_alice_log("requestId=jarvis-123"));
-        assert!(!super::is_jarvis_alice_log("routeDirective foo via AliceCapability, vins=95d7cf7d"));
-
-        assert!(super::should_handle_alice_player_op("pause", true, false, false));
-        assert!(!super::should_handle_alice_player_op("pause", false, false, false));
-        assert!(super::should_handle_alice_player_op("resume", false, true, false));
-        assert!(!super::should_handle_alice_player_op("resume", false, true, true));
-        assert!(!super::should_handle_alice_player_op("resume", false, false, false));
-        assert!(super::should_handle_alice_player_op("next", false, true, false));
-        assert!(super::should_handle_alice_player_op("prev", false, true, false));
-        assert!(super::should_handle_alice_player_op("like", true, false, false));
-        assert!(super::should_handle_alice_player_op("like", false, true, false));
-        assert!(!super::should_handle_alice_player_op("like", false, true, true));
-        assert!(super::should_handle_alice_player_op("dislike", true, false, false));
-        assert!(super::should_handle_alice_player_op("dislike", false, true, false));
-        assert!(!super::should_handle_alice_player_op("dislike", false, false, false));
-
-        let dir = std::env::temp_dir().join(format!("jarvis-mcmd-{}", crate::settings::rand_hex(6)));
-        std::fs::create_dir_all(&dir).unwrap();
-        let engine = new_test_engine(&dir);
-        assert!(engine.claim_voice_music_transport("pause"));
-        assert!(!engine.claim_voice_music_transport("pause"));
-        assert!(engine.claim_voice_music_transport("next"));
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     #[tokio::test]
     async fn live_plugin_only_handles_subscription_calls_when_selected() {

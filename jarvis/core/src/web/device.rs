@@ -1,7 +1,7 @@
 use super::{App,bad,ok,reply};
 use axum::{extract::State,body::Bytes,http::StatusCode,response::Response,Json};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{path::Path,time::Duration};
 use crate::led::Mode;
 use crate::wake_profiles::{TUNED_MODEL, TUNED_PREV};
@@ -19,18 +19,11 @@ pub struct Preview {
     seconds: f64,
     #[serde(alias = "Style")]
     style: String,
-    animation: Option<crate::led_midi::Animation>,
-    frames: Option<Vec<Vec<u8>>>,
-    repeat: bool,
-    smooth: bool,
 }
 
 pub async fn battery() -> Response {
     let (present, battery_percent, charger_connected) = tokio::task::spawn_blocking(|| {
         // USB presence is independent of charge level and serial response time.
-        #[cfg(target_os = "linux")]
-        let attached = crate::hardware::has_battery() && crate::cradle::riesling();
-        #[cfg(not(target_os = "linux"))]
         let attached = false;
         let (level, plugged) = crate::hardware::request_battery();
         (attached || level.is_some(), level, plugged)
@@ -42,43 +35,6 @@ pub async fn battery() -> Response {
 
 pub async fn leds(State(app):State<App>,Json(input):Json<Preview>)->Response{
     if !app.engine.leds.available(){return bad("у этой колонки нет подсветки, которой может управлять Джарвис");}
-    if input.mode == "eyes" {
-        let settings = app.store.led_for();
-        let clip = crate::led::eye_preview(&settings.eye_style, settings.brightness.clamp(35, 100) as f64 / 100.0);
-        let duration = clip.duration();
-        return if app.engine.leds.show_display(Some(clip), duration) {
-            ok()
-        } else {
-            bad("Не удалось вывести глаза на дисплей Миди")
-        };
-    }
-    if matches!(input.mode.as_str(), "display" | "display_off") {
-        let seconds = if input.seconds.is_finite() && input.seconds > 0.0 {
-            input.seconds.clamp(1.0, 30.0)
-        } else {
-            30.0
-        };
-        let duration = Duration::from_secs_f64(seconds);
-        let (clip, duration) = if input.mode == "display_off" {
-            (None, Duration::ZERO)
-        } else if let Some(frames) = input.frames {
-            let Some(clip) = crate::led_midi::Clip::from_frames(frames) else {
-                return bad("Нужно от 1 до 900 кадров по 45 сегментов с яркостью 0–100%");
-            };
-            let playback = if input.repeat { duration } else { clip.duration() };
-            let clip = if input.smooth { clip.interpolate(input.repeat) } else { clip };
-            (Some(clip), playback)
-        } else if let Some(animation) = input.animation.filter(|p| p.valid()) {
-            (Some(animation.clip(duration)), duration)
-        } else {
-            return bad("Добавьте кадры для дисплея");
-        };
-        return if app.engine.leds.show_display(clip, duration) {
-            ok()
-        } else {
-            bad("Дисплей недоступен или драйвер не принял кадр")
-        };
-    }
     let mode=match input.mode.as_str(){"off"=>{app.engine.leds.set(Mode::Off);return ok();},"listening"=>Mode::Listening,"thinking"=>Mode::Thinking,"speaking"=>Mode::Speaking,"alarm"=>Mode::Alarm,"error"=>Mode::Error,"bluetooth"=>Mode::Bluetooth,_=>return bad("неизвестный режим")};
     let palette=app.store.with(|s|s.led_for());
     let style=match input.style.trim(){""=>None,v if crate::settings::LED_STYLES.contains(&v)=>Some(v),_=>return bad("неизвестный стиль подсветки")};
@@ -122,135 +78,3 @@ pub async fn restore(State(app):State<App>)->Response{apply(app,None).await}
     }
 }
 
-/// Анимации дисплея Миди под события: список, чтение, сохранение, удаление и проба.
-pub async fn display_events(State(app): State<App>) -> Response {
-    let dir = crate::led_midi::events_dir(&app.data_dir);
-    let events: Vec<_> = crate::led_midi::EVENTS.iter().map(|(id, label)| {
-        let saved = std::fs::read(dir.join(format!("{id}.json"))).ok()
-            .and_then(|raw| serde_json::from_slice::<crate::led_midi::SavedClip>(&raw).ok());
-        json!({
-            "id": id,
-            "label": label,
-            "saved": saved.is_some(),
-            "frames": saved.as_ref().map_or(0, |c| c.frames.len()),
-            "repeat": saved.as_ref().is_some_and(|c| c.repeat),
-        })
-    }).collect();
-    reply(StatusCode::OK, json!({"available": app.engine.leds.display_available(), "events": events}))
-}
-
-pub async fn display_event_get(State(app): State<App>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    if !crate::led_midi::event_known(&id) {
-        return bad("Неизвестное событие");
-    }
-    let path = crate::led_midi::events_dir(&app.data_dir).join(format!("{id}.json"));
-    match std::fs::read(&path).ok().and_then(|raw| serde_json::from_slice::<crate::led_midi::SavedClip>(&raw).ok()) {
-        Some(clip) => reply(StatusCode::OK, json!({"fps": crate::led_midi::FPS, "frames": clip.frames, "repeat": clip.repeat, "smooth": clip.smooth})),
-        None => reply(StatusCode::NOT_FOUND, json!({"error": "Для этого события анимации нет"})),
-    }
-}
-
-pub async fn display_event_put(
-    State(app): State<App>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-    Json(clip): Json<crate::led_midi::SavedClip>,
-) -> Response {
-    if !crate::led_midi::event_known(&id) {
-        return bad("Неизвестное событие");
-    }
-    if clip.compile().is_none() {
-        return bad("Нужно от 1 до 900 кадров по 45 сегментов с яркостью 0–100%");
-    }
-    let dir = crate::led_midi::events_dir(&app.data_dir);
-    let body = match serde_json::to_vec(&clip) {
-        Ok(body) => body,
-        Err(error) => return bad(error.to_string()),
-    };
-    let tmp = dir.join(format!(".{id}.json.tmp"));
-    let saved = std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(&tmp, &body))
-        .and_then(|_| std::fs::rename(&tmp, dir.join(format!("{id}.json"))));
-    if let Err(error) = saved {
-        let _ = std::fs::remove_file(&tmp);
-        return bad(format!("Не удалось сохранить анимацию: {error}"));
-    }
-    app.engine.leds.set_display_events(crate::led_midi::load_events(&dir));
-    ok()
-}
-
-pub async fn display_event_delete(State(app): State<App>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    if !crate::led_midi::event_known(&id) {
-        return bad("Неизвестное событие");
-    }
-    let dir = crate::led_midi::events_dir(&app.data_dir);
-    match std::fs::remove_file(dir.join(format!("{id}.json"))) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return bad(format!("Не удалось удалить анимацию: {error}")),
-    }
-    app.engine.leds.set_display_events(crate::led_midi::load_events(&dir));
-    ok()
-}
-
-#[derive(Deserialize)]
-pub struct MoodPreview {
-    mood: String,
-    #[serde(default)]
-    seconds: Option<f64>,
-}
-
-/// Примерка настроения из панели: то же, что делает инструмент модели.
-pub async fn leds_mood(State(app): State<App>, Json(input): Json<MoodPreview>) -> Response {
-    let Some(mood) = crate::led_face::Mood::parse(&input.mood) else {
-        return bad("Неизвестное настроение");
-    };
-    let seconds = input.seconds.filter(|s| s.is_finite()).unwrap_or(5.0).clamp(1.0, 15.0);
-    if app.engine.leds.mood(mood, Duration::from_secs_f64(seconds)) {
-        ok()
-    } else {
-        bad("Подсветка выключена или на этой колонке нечем показать настроение")
-    }
-}
-
-fn lamp_state(app: &App) -> Value {
-    serde_json::json!({
-        "available": !app.engine.leds.lamps().is_empty(),
-        "lamps": app.engine.leds.lamps().iter().map(|l| l.id()).collect::<Vec<_>>(),
-        "lamp": app.engine.leds.lamp().map(|l| l.id()),
-        "light_sensor": app.engine.leds.has_light_sensor(),
-        "alice_owns_clock": crate::alice::alice_owns_clock(),
-        "ambient": app.engine.leds.ambient_reading().map(|(lux, percent)| serde_json::json!({"lux":lux, "percent":percent})),
-    })
-}
-
-/// Ночник, лава-лампа и свеча: что горит сейчас.
-pub async fn leds_lamp_get(State(app): State<App>) -> Response {
-    reply(StatusCode::OK, lamp_state(&app))
-}
-
-/// Включить ночник, лава-лампу или свечу (`{"lamp":"night"|"lava"|"candle"|"off"}`).
-pub async fn leds_lamp(State(app): State<App>, Json(input): Json<Value>) -> Response {
-    let raw = input["lamp"].as_str().unwrap_or("").trim();
-    let lamp = match raw {
-        "off" | "" => None,
-        other => match crate::led_scene::Lamp::parse(other) {
-            Some(lamp) => Some(lamp),
-            None => return bad("Неизвестная лампа"),
-        },
-    };
-    if !app.engine.leds.set_lamp(lamp) {
-        return bad("На этой колонке такой лампы нет");
-    }
-    reply(StatusCode::OK, lamp_state(&app))
-}
-
-pub async fn display_event_play(State(app): State<App>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    if !crate::led_midi::event_known(&id) {
-        return bad("Неизвестное событие");
-    }
-    if app.engine.leds.fire(&id) {
-        ok()
-    } else {
-        bad("Анимации нет, подсветка выключена или дисплей занят превью")
-    }
-}

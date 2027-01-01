@@ -109,10 +109,6 @@ impl Engine {
             {
                 return Ok(answer);
             }
-            if let Some(answer)=crate::led::lamp_voice(command) {
-                *iot_sound.lock().unwrap() = Some(command.to_string());
-                return Ok(answer)
-            }
             if let Some(question) = fastcmd::clarification(command) {
                 return Ok(question.into());
             }

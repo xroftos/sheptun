@@ -81,6 +81,34 @@ jarvisd, jarvis-supervisor, модели слова, jarvisd.sh, S98jarvisd) —
 (`led.rs`), `bio` (свои ECAPA-модели, платформо-независимо), `multiroom`,
 `plugins` (свой каталог), `settings`, `telemetry`, `watchdog`.
 
+## Итог выпила в v0.2.6 (фактический)
+
+Аудит 2027-01-01 перед выпилом **опроверг часть этой карты** — четыре модуля
+из «мягкого яруса» оказались живыми на капсуле, их оставили:
+
+- `sounds.rs` — **живой**: системные звуки панели пользователя, синтез
+  подсказок Wi-Fi/IP, щелчки громкости. Убран только подъём звуков из прошивки
+  (`/system/vendor/quasar/sounds/`).
+- `music_meter.rs` — **живой**: анализ спектра, на нём работает `measure_room`
+  (комнатный эквалайзер капсулы) и музыка на капсульном кольце.
+- `acoustics.rs` — **живой**: фильтр комнатного эквалайзера (`/api/speaker/room`).
+- `cmdspot.rs` — **живой**: enum `Ear` (остроха слуха) используется по всему
+  ядру (~130 вхождений); мертвы только сами CmdSpotter-модели.
+- `led_plugin_ring.rs` — **живой**: капсульное кольцо через аренду плагина.
+- `rnnt.rs` — **оставлен**: вплетён в диалоговый поток (offline-речь), на
+  капсуле инертен; выпил требует отдельной аккуратной работы.
+
+**Удалено в v0.2.6** (модули, вызовы, тесты, инструменты модели
+`set_lamp`/`show_mood`, маршруты `/api/leds/lamp|mood|display/*`):
+`alice_music.rs` (плеер Алисы из maind.log), `quasar_state.rs`,
+`launchpatch.rs`, `mini1.rs`, `cradle.rs`, `led_face.rs`, `led_midi.rs`,
+`led_mini2.rs`, `led_pattern.rs`, `led_scene.rs`, `led_spectrum.rs`,
+`led_station2.rs`, `led_station3.rs`, `led_station3_eq.rs`,
+`led_station3_face.rs`, `music_art.rs` (анимации для Миди-кольца),
+`watch_alice`-ватчер maind.log в engine.rs, duck-машина музыки Алисы,
+лампы/лица/дисплейные события в `led.rs`, `tools.rs`, `web/`. Оставлены:
+`alice.rs`, `vqe_ctl.rs`, `no-alice`-логика, плагин Яндекс Музыки.
+
 ## План выпила (следующие версии)
 
 1. **Мягкий ярус** (низкий риск, чистая экономия): `cmdspot`, `sounds`,
