@@ -36,10 +36,12 @@
    (фаза 2): сейчас цвет угадывать не пытаемся.
 4. **`station/jarvisd.sh`** — `mic_on`: `[ -f "$LAUNCH" ] || return 0` (нет quasar — нечего
    патчить). Остальное деградирует штатно (no-alice/vqe-механика на капсуле не активируется).
-5. Сборка: `capsule/build-capsule.sh` (aarch64-musl, zig-обёртки cc/ar для libopus/mlua),
-   развёртывание: `capsule/install-to-capsule.sh`. JARVIS_REPO=xroftos/VkJarvice — канал
-   обновлений и пинг счётчика смотрят в этот репозиторий (тихо не находят ничего);
-   каталог плагинов остаётся апстримным (PLUGINS_REPO) — arm64-плагины совместимы.
+5. Сборка: `capsule/build-capsule.sh` (aarch64-musl, zig-обёртки cc/ar для libopus/mlua);
+   развёртывание локальных сборок на колонку — дев-скрипт `capsule/install-to-capsule.sh`
+   (пользовательский путь установки — только `installer/install.sh` / `install.ps1`).
+   JARVIS_REPO=xroftos/sheptun — канал автообновлений и пинг счётчика смотрят в этот
+   репозиторий; каталог плагинов остаётся апстримным (PLUGINS_REPO) — arm64-плагины
+   совместимы.
 6. **`settings.rs` — `clamp_capsule_mic`**: AGC фронтенда стока (single_plugin,
    asr_agc_lvl 25600) держит речь почти в полной шкале, любое добавочное усиление
    клиппирует сигнал и ломает слово активации (замер: на живой капсуле `mic_gain_db: 42`

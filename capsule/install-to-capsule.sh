@@ -1,6 +1,7 @@
 #!/bin/sh
-# Развёртывание Шептуна (sheptun) на VK Капсулу через adb.
-# Предусловия: джейлбрейк capsula-jb (root adb) и собранный стейдж (capsule/build-capsule.sh).
+# Развёртывание Шептуна (sheptun) на VK Капсулу через adb — СЛУЖЕБНЫЙ путь разработки:
+# залить на колонку локальную сборку (capsule/build-capsule.sh) или релиз без веб-мастера.
+# Установка для пользователей — только installer/install.sh (Linux/macOS) и install.ps1 (Windows).
 # Если локальной сборки нет — готовый бинарник скачается из Releases сам.
 # Запуск из корня репозитория:  sh capsule/install-to-capsule.sh [путь-к-stage]
 set -eu
