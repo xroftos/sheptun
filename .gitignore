@@ -37,3 +37,7 @@ testdata/private/
 
 # Rust
 jarvis/target/
+
+# Cargo build artifacts
+helpers/jarvis-bio/target/
+helpers/jarvis-bio/.cc/

@@ -62,6 +62,13 @@ export JARVIS_CMAKE_CC="$tools/cc" JARVIS_CMAKE_AR="$tools/ar"
 echo ">> собираю jarvisd (aarch64-musl, LTO — это надолго, ~10-20 мин)..."
 (cd jarvis && cargo build --locked --release --target "$target" -p jarvis -p jarvis-station)
 
+echo ">> собираю распознаватель голоса jarvis-bio (tract, ~5-10 мин)..."
+(
+    cd helpers/jarvis-bio
+    export "CC_$env_target=$tools/cc" "AR_$env_target=$tools/ar" "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld"
+    cargo build --locked --release --target "$target"
+)
+
 stage="$out/stage"
 rm -rf "$stage"
 mkdir -p "$stage"
@@ -69,6 +76,10 @@ release="$PWD/jarvis/target/$target/release"
 cp "$release/jarvis" "$stage/jarvisd"
 cp "$release/jarvis-supervisor" "$stage/"
 cp models/wake.bin models/wake-capsule.bin models/oww.bin models/wake_oww.bin "$stage/"
+# Распознаватель голоса (ReDimNet2-B0, режим --serve) и его модель — рядом с jarvisd,
+# где их ищет bio.rs и сам бинарник.
+cp helpers/jarvis-bio/target/$target/release/jarvis-bio "$stage/"
+cp helpers/jarvis-bio/redimnet2-b0.onnx "$stage/"
 for file in jarvisd.sh S98jarvisd; do tr -d '\r' < "station/$file" > "$stage/$file"; done
 chmod +x "$stage/jarvisd.sh" "$stage/S98jarvisd"
 

@@ -874,6 +874,11 @@ async fn run(f: Flags, store: settings::Store) {
                 log::warn!("люди: не удалось сохранить миграцию настроек: {e}");
             }
         }
+        // Модель распознавателя голоса грузится десятки секунд: греть её заранее,
+        // пока колонкой ещё не пользуются, если биометрия кому-то нужна.
+        if s.memory.people || !bio.prints_empty() {
+            bio.prewarm();
+        }
     }
     let raw_mic = audio::spawn_raw_mic(f.mic.with_file_name("raw_mic.sock"));
     tokio::spawn(chatgpt::warm_loop(host.clone(), store.clone()));

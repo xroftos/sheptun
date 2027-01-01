@@ -1,18 +1,22 @@
-//! Голосовая биометрия (ECAPA-TDNN + возраст/пол) и локальная контрактивация на базе `jarvis-bio` (`libtflite.so`).
+//! Голосовая биометрия (ReDimNet2-B0 через `jarvis-bio`) и опознавание говорящего.
+//! Помощник держит модель загруженной (режим --serve): загрузка tract на слабом CPU
+//! занимает десятки секунд, инференс — секунды.
 
 use crate::settings::{rand_hex, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    io::Write,
+    io::{BufRead, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
-pub const GUEST_THRESHOLD: f32 = 0.66;
-pub const CONFIDENCE_THRESHOLD: f32 = 0.815;
+// Пороги подобраны для ReDimNet2-B0 (redimnet2-b0-vox2): косинусная близость
+// эмбеддингов у одного человека обычно 0.5–0.8, у чужих — около нуля.
+pub const GUEST_THRESHOLD: f32 = 0.40;
+pub const CONFIDENCE_THRESHOLD: f32 = 0.50;
 pub const CONFIDENCE_DIFF_THRESHOLD: f32 = 0.02;
 /// Насколько второй человек должен отстать, чтобы голос ниже порога считать похожим.
 const LIKELY_LEAD: f32 = 0.15;
@@ -66,7 +70,7 @@ fn valid_name(name: &str) -> bool {
 pub fn profile_threshold(s: &crate::settings::Settings, profile_id: &str) -> f32 {
     s.bio_thresholds
         .get(profile_id)
-        .map_or(CONFIDENCE_THRESHOLD, |v| (v.clamp(66.0, 100.0) / 100.0) as f32)
+        .map_or(CONFIDENCE_THRESHOLD, |v| (v.clamp(40.0, 100.0) / 100.0) as f32)
 }
 
 /// Ассистент, которого нужно выбрать по голосу в начале разговора.
@@ -278,12 +282,62 @@ pub struct BioStore {
     failure: Mutex<Option<(Failed, Instant)>>,
     /// Последняя запись без звука и слепка: какой моделью колонка слушает сейчас.
     current: Mutex<Option<BioAnalysis>>,
+    /// Живой распознаватель с загруженной моделью (режим --serve).
+    serve: Mutex<ServeState>,
+}
+
+/// Демон биометрии. Модель грузится в tract до двадцати секунд, а инференс
+/// занимает одну-две: держим процесс живым и спрашиваем его построчно.
+struct Serve {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    stderr: std::process::ChildStderr,
+}
+
+/// Демон умер или ответил не успехом. Причину разбираем из его последнего ответа:
+/// последняя строка stdout и жалобы «jarvis-bio: …» в stderr — как у одношотового запуска.
+fn serve_burial(serve: &mut Serve, line: Option<String>, hung: bool) -> Failed {
+    let status = match serve.child.try_wait() {
+        Ok(Some(s)) => Some(s),
+        _ => {
+            let _ = serve.child.kill();
+            serve.child.wait().ok()
+        }
+    };
+    let mut err_buf = Vec::new();
+    let _ = serve.stderr.read_to_end(&mut err_buf);
+    if hung {
+        return Failed { text: "Распознаватель голоса завис, останавливаю".into(), lasting: false, library: false };
+    }
+    let code = status.as_ref().and_then(|s| s.code());
+    if status.is_some() && code.is_none() {
+        return Failed {
+            text: format!("Распознаватель голоса аварийно завершился ({}), возможно, не хватило памяти", status.expect("checked")),
+            lasting: false,
+            library: false,
+        };
+    }
+    match read_answer(code, line.as_deref().map(str::as_bytes).unwrap_or(b""), &err_buf) {
+        Err(failed) => failed,
+        // Успешный ответ там, где его быть не должно: честно говорим, что не поняли демона.
+        Ok(_) => Failed { text: "Распознаватель голоса ответил не то".into(), lasting: true, library: false },
+    }
+}
+
+#[derive(Default)]
+struct ServeState {
+    proc: Option<Serve>,
+    /// Бинарник без --serve (старый помощник): спрашиваем его одношотово, как раньше.
+    unsupported: bool,
 }
 
 /// Столько после такой беды не запускаем программу на каждое слово активации.
 const RETRY: Duration = Duration::from_secs(600);
 /// Дольше программа голос не разбирает: разговор её ждёт.
 const LIMIT: Duration = Duration::from_secs(8);
+/// Столько ждём первой строки демона: загрузка и оптимизация модели на слабом CPU.
+const SERVE_LOAD: Duration = Duration::from_secs(30);
 
 /// Отдать программе запись и дождаться ответа. Зависла — останавливаем: поток разговора ждёт её здесь.
 fn finish(mut child: std::process::Child, input: &[u8], limit: Duration) -> Option<std::process::Output> {
@@ -308,6 +362,30 @@ fn finish(mut child: std::process::Child, input: &[u8], limit: Duration) -> Opti
     out
 }
 
+/// Прочитать строку ответа демона; застрял — убиваем процесс, и чтение отваливается само.
+fn read_line_or_kill(reader: &mut std::io::BufReader<std::process::ChildStdout>, child: &mut std::process::Child, limit: Duration) -> Option<String> {
+    let (done, waiting) = std::sync::mpsc::channel::<()>();
+    #[cfg(unix)]
+    {
+        let pid = child.id() as libc::pid_t;
+        std::thread::Builder::new()
+            .name("bio-serve-limit".into())
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                if waiting.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                }
+            })
+            .ok()?;
+    }
+    #[cfg(not(unix))]
+    drop((waiting, limit));
+    let mut line = String::new();
+    let read = reader.read_line(&mut line).ok().filter(|n| *n > 0).map(|_| line);
+    drop(done);
+    read
+}
+
 impl BioStore {
     pub fn open(data_dir: &Path) -> Self {
         let bin = data_dir.join("jarvis-bio");
@@ -319,11 +397,39 @@ impl BioStore {
         for p in &mut prints {
             p.sample_ids.resize_with(p.embeddings.len(), || rand_hex(6));
         }
-        Self { bin, path, prints: Mutex::new(prints), failure: Mutex::default(), current: Mutex::default() }
+        Self { bin, path, prints: Mutex::new(prints), failure: Mutex::default(), current: Mutex::default(), serve: Mutex::default() }
     }
 
     pub fn available(&self) -> bool {
         cfg!(unix) && self.bin.exists()
+    }
+
+    /// Прогреть распознаватель: модель грузится в tract десятки секунд,
+    /// к первому слову она уже должна быть в памяти.
+    pub fn prewarm(self: &std::sync::Arc<Self>) {
+        if !self.available() {
+            return;
+        }
+        let bio = self.clone();
+        std::thread::Builder::new()
+            .name("bio-prewarm".into())
+            .stack_size(96 * 1024)
+            .spawn(move || {
+                let mut state = bio.serve.lock().unwrap();
+                if state.proc.is_none() && !state.unsupported {
+                    match bio.serve_spawn() {
+                        Ok(serve) => {
+                            state.proc = Some(serve);
+                            log::info!("биометрия: модель распознавателя готова заранее");
+                        }
+                        Err((failed, unsupported)) => {
+                            state.unsupported = unsupported;
+                            log::warn!("биометрия: модель заранее не загрузилась: {}", failed.text);
+                        }
+                    }
+                }
+            })
+            .ok();
     }
 
     /// Сначала диск, потом память: при ошибке записи панель не покажет несохранённое.
@@ -339,6 +445,11 @@ impl BioStore {
 
     pub fn has_prints(&self) -> bool {
         self.prints.lock().unwrap().iter().any(|p| !p.embeddings.is_empty())
+    }
+
+    /// Записан ли хоть один голос: решает, греть ли модель заранее при старте.
+    pub fn prints_empty(&self) -> bool {
+        !self.has_prints()
     }
 
     /// Есть ли человек, чей голос выбирает ассистента.
@@ -542,6 +653,100 @@ impl BioStore {
         self.commit(&mut current, next)
     }
 
+    /// Поднять демон распознавателя и дождаться готовности модели.
+    /// Второй элемент ошибки — «помощник не умеет --serve», тогда спрашиваем одношотово.
+    fn serve_spawn(&self) -> Result<Serve, (Failed, bool)> {
+        let odd = |text: String| (Failed { text, lasting: false, library: false }, false);
+        let mut child = Command::new(&self.bin)
+            .arg("--serve")
+            .env(
+                "LD_LIBRARY_PATH",
+                crate::cmdspot::quasar_ld_library_path(std::env::var("LD_LIBRARY_PATH").ok().as_deref()),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| odd(format!("Распознаватель голоса не запустился: {e}")))?;
+        let stdout = child.stdout.take().expect("piped");
+        let mut stderr = child.stderr.take().expect("piped");
+        let mut reader = std::io::BufReader::new(stdout);
+        let line = read_line_or_kill(&mut reader, &mut child, SERVE_LOAD);
+        if line.as_deref().is_some_and(|l| l.contains("\"ready\":true")) {
+            let stdin = child.stdin.take().expect("piped");
+            return Ok(Serve { child, stdin, stdout: reader, stderr });
+        }
+        // Не поднялся. Причину разбираем из его последней строки и жалоб, как у одношотового запуска.
+        let mut err_buf = Vec::new();
+        let status = match child.try_wait() {
+            Ok(Some(s)) => Some(s),
+            _ => {
+                let _ = child.kill();
+                child.wait().ok()
+            }
+        };
+        drop(child.stdin.take());
+        let _ = stderr.read_to_end(&mut err_buf);
+        let code = status.as_ref().and_then(|s| s.code());
+        // Старый помощник ругается на незнакомый аргумент и выходит с кодом 1: спросим его как раньше.
+        if code == Some(1) {
+            return Err((Failed { text: "Старый распознаватель без режима демона".into(), lasting: false, library: false }, true));
+        }
+        if let Err(failed) = read_answer(code, line.as_deref().map(str::as_bytes).unwrap_or(b""), &err_buf) {
+            return Err((failed, false));
+        }
+        let text = if status.is_some() && code.is_none() {
+            format!("Распознаватель голоса аварийно завершился при загрузке ({}), возможно, не хватило памяти", status.expect("checked"))
+        } else if line.is_some() {
+            "Распознаватель голоса ответил не то при запуске".to_owned()
+        } else {
+            "Распознаватель голоса не загрузил модель вовремя".to_owned()
+        };
+        Err((Failed { text, lasting: true, library: false }, false))
+    }
+
+    /// Спросить живой распознаватель. Нет его — поднять; старый без демона — одношотово.
+    fn serve_request(&self, input: &[u8]) -> Result<(Value, String), Failed> {
+        let mut state = self.serve.lock().unwrap();
+        if state.unsupported {
+            return self.run("--bio", input, LIMIT);
+        }
+        if state.proc.is_none() {
+            match self.serve_spawn() {
+                Ok(serve) => state.proc = Some(serve),
+                Err((failed, unsupported)) => {
+                    state.unsupported = unsupported;
+                    return Err(failed);
+                }
+            }
+        }
+        let serve = state.proc.as_mut().expect("spawned");
+        let wrote = serve.stdin.write_all(input).and_then(|_| serve.stdin.flush()).is_ok();
+        if !wrote {
+            let failed = serve_burial(serve, None, false);
+            state.proc = None;
+            return Err(failed);
+        }
+        let started = Instant::now();
+        let line = read_line_or_kill(&mut serve.stdout, &mut serve.child, LIMIT);
+        // Живой демон отвечает успехом и остаётся жить; всё остальное — беда, разбираем причину.
+        let fine = line.as_deref().is_some_and(|l| serde_json::from_str::<serde_json::Map<String, Value>>(l).map(|v| v.get("ok") == Some(&json!(true))).unwrap_or(false));
+        let alive = serve.child.try_wait().map_or(true, |w| w.is_none());
+        if fine {
+            if alive {
+                return read_answer(Some(0), line.as_deref().map(str::as_bytes).unwrap_or(b""), b"");
+            }
+            // Ответил и вышел: это не демон, дальше спрашиваем одношотово.
+            state.unsupported = true;
+            state.proc = None;
+            return read_answer(Some(0), line.as_deref().map(str::as_bytes).unwrap_or(b""), b"");
+        }
+        let hung = line.is_none() && started.elapsed() >= LIMIT;
+        let failed = serve_burial(serve, line, hung);
+        state.proc = None;
+        Err(failed)
+    }
+
     fn run(&self, mode: &str, input: &[u8], limit: Duration) -> Result<(Value, String), Failed> {
         let odd = |text: String| Failed { text, lasting: false, library: false };
         let child = Command::new(&self.bin)
@@ -588,7 +793,7 @@ impl BioStore {
         }
         let mut input = (pcm.len() as u32).to_le_bytes().to_vec();
         input.extend(pcm.iter().flat_map(|s| s.to_le_bytes()));
-        let (answer, _) = self.run("--bio", &input, LIMIT).map_err(|failed| {
+        let (answer, _) = self.serve_request(&input).map_err(|failed| {
             self.note(&failed);
             failed.text
         })?;
@@ -651,7 +856,8 @@ impl BioStore {
         if !self.available() {
             return format!("{voices}\nпрограмма jarvis-bio: нет");
         }
-        match self.run("--selftest", &[], Duration::from_secs(20)) {
+        // ReDimNet2 грузится в tract до двадцати секунд даже на самопроверке.
+        match self.run("--selftest", &[], Duration::from_secs(40)) {
             Ok((v, notes)) => format!("{voices}\nпроверка: работает, модель {}, размер {}, контрактивация {}\nбиблиотека: {}\nпапка модели: {}\nзамечания: {}",
                 v["model"], v["emb_dim"], if v["ca_rc"] == 0 { "есть" } else { "нет" }, v["lib"], v["dir"], if notes.is_empty() { "-" } else { &notes }),
             Err(failed) => format!("{voices}\nпроверка: не работает: {}", failed.text),
@@ -830,7 +1036,18 @@ mod tests {
         let (dir, st) = store();
         std::fs::create_dir_all(&dir).unwrap();
         // Программу пишем один раз: запуск только что записанного файла в соседнем потоке может не удаться.
-        std::fs::write(&st.bin, format!("#!/bin/sh\ncat >/dev/null\necho run >> {0}/runs\n. {0}/answer\n", dir.display())).unwrap();
+        // Говорит и по-старому (одношотовые --bio/--selftest/--ca), и по-новому (--serve).
+        std::fs::write(&st.bin, format!(
+            "#!/bin/sh\necho run >> {0}/runs\nif [ \"$1\" = \"--serve\" ]; then\n\
+             echo '{{\"ready\":true,\"model\":\"m\",\"emb_dim\":2}}'\n\
+             while :; do\n\
+             n=$(dd bs=4 count=1 2>/dev/null | od -An -tu4 | tr -d ' \\n')\n\
+             [ -z \"$n\" ] && exit 0\n\
+             dd bs=$(($n*2)) count=1 2>/dev/null >/dev/null\n\
+             . {0}/answer\n\
+             done\nfi\ncat >/dev/null\n. {0}/answer\n",
+            dir.display()
+        )).unwrap();
         std::fs::set_permissions(&st.bin, std::fs::Permissions::from_mode(0o700)).unwrap();
         while Command::new(&st.bin).stdin(Stdio::null()).stderr(Stdio::null()).status().is_err_and(|e| e.raw_os_error() == Some(libc::ETXTBSY)) {
             std::thread::sleep(Duration::from_millis(5));
