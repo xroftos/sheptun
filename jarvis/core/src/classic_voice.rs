@@ -1730,12 +1730,22 @@ impl Capture {
         self.quiet = 0;
     }
 
+    /// Тихая речь ловится по абсолютному пику, но только пока фон заметно ниже
+    /// этого порога. При большом mic_gain_db/усилении сам ровный фон превышает
+    /// ±VOICE_PEAK, и такой признак держал бы VAD вечно в состоянии речи.
+    fn peak_fallback(&self, chunk: &[i16]) -> bool {
+        self.use_peak
+            && !self.barge_confirmed
+            && self.activity.background() * 2.0 < f32::from(crate::engine::VOICE_PEAK)
+            && crate::engine::loud(chunk)
+    }
+
     pub(crate) fn feed_chunks(&mut self, pcm: &[i16]) -> (bool, Vec<Vec<i16>>) {
         let mut started = false;
         let mut finished = Vec::new();
         for chunk in pcm.chunks(320) {
             let voiced = (chunk.len() >= 64 && self.activity.observe(chunk, true, self.boost_db))
-                || (self.use_peak && !self.barge_confirmed && crate::engine::loud(chunk));
+                || self.peak_fallback(chunk);
             let steady = if self.barge_confirmed {
                 // На Миди пакеты могут быть короче кадра в 20 мс.
                 let offset = self.speech.len() % 320;
@@ -2094,6 +2104,19 @@ pub(crate) fn wav(pcm:&[i16])->Vec<u8>{
         assert!(capture.feed_chunks(&noise).1.is_empty());
         assert!(!capture.speaking);
         assert!(capture.feed_chunks(&vec![0; 16000]).1.is_empty());
+    }
+
+    #[test]
+    fn loud_background_above_peak_threshold_is_not_speech() {
+        // mic_gain_db + mic_boost_db подняли и речь, и фон: ровный шум громче ±VOICE_PEAK.
+        let noise = sine_wave(32000, 1500);
+        let mut capture = Capture::new(0.7, 1500.0, 0);
+        assert!(capture.feed_chunks(&noise).1.is_empty());
+        assert!(!capture.speaking);
+        // А речь поверх такого фона всё равно ловится относительным порогом.
+        let voice = sine_wave(16000, 4500);
+        assert!(capture.feed_chunks(&voice).0);
+        assert_eq!(capture.feed_chunks(&vec![0; 11200]).1.len(), 1);
     }
 
     #[test]
