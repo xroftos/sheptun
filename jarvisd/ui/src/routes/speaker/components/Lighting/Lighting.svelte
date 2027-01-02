@@ -109,8 +109,10 @@
           lightSensor = !!state?.light_sensor;
           ambient = state?.ambient;
         } catch {
+          // Маршрута /api/leds/lamp нет (капсула: лампы выпилены) — не крутим опрос вхолостую.
           lightSensor ??= false;
           ambient = null;
+          lampsKnown = true;
         }
       }
       if (!signal.aborted && (!lampsKnown || lightSensor || ownLamps.length)) timer = setTimeout(refresh, autoBrightness ? 1000 : 3000);
