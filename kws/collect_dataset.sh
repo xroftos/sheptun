@@ -57,7 +57,7 @@ sr = 48000
 frames = []
 for f, ms in ((660, 150), (880, 150)):
     n = sr * ms // 1000
-    frames += [int(18000 * math.sin(2 * math.pi * f * i / sr)) for i in range(n)]
+    frames += [int(6000 * math.sin(2 * math.pi * f * i / sr)) for i in range(n)]
     frames += [0] * (sr // 20)
 with wave.open("kws/cue.wav", "w") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
