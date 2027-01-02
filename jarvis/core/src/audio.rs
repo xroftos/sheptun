@@ -319,6 +319,37 @@ impl Mic {
     }
 }
 
+/// Сырой микрофон капсулы: ALSA-PCM `loopback` (эфирный канал стока, 16 кГц моно).
+/// Используют замер эха комнаты (акустическая коррекция) и «сырой» поток AEC.
+#[cfg(all(unix, target_os = "linux"))]
+fn serve_capsule_raw_mic(r: &Arc<RawMicBuf>) -> std::io::Result<()> {
+    use std::{io::Read, process::{Command, Stdio}};
+    let arecord = if Path::new("/usr/bin/arecord").is_file() { "/usr/bin/arecord" } else { "arecord" };
+    let mut child = Command::new(arecord)
+        .args(["-q", "-D", "loopback", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut out = child.stdout.take().ok_or_else(|| std::io::Error::other("у arecord нет stdout"))?;
+    let mut buf = [0u8; 4096];
+    let mut pend: Vec<u8> = Vec::new();
+    loop {
+        let n = out.read(&mut buf)?;
+        if n == 0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::other("arecord loopback завершился"));
+        }
+        pend.extend_from_slice(&buf[..n]);
+        let pairs = pend.len() & !1;
+        if pairs > 0 {
+            let pcm: Vec<i16> = pend[..pairs].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+            r.push(&pcm);
+            pend.drain(..pairs);
+        }
+    }
+}
+
 /// VK Капсула: микрофон берём сами из ALSA `single_plugin`, а не из сокета перехватчика.
 #[cfg(unix)]
 pub(crate) fn capsule() -> bool {
@@ -1790,6 +1821,23 @@ impl RawMicBuf {
 
 pub fn spawn_raw_mic(path: PathBuf) -> Arc<RawMicBuf> {
     let ring = RawMicBuf::new(16000 * 3);
+    // VK Капсула: сокет raw-микрофона пишет vqe_tap станций — его здесь нет.
+    // Сырой сигнал (рефренс для AEC/замера эха) берём сами: ALSA-PCM `loopback` —
+    // канал «эфира» стока (mics_loopback_gain, ttable 0.6/0.7). Пишем в общий RawMicBuf.
+    #[cfg(all(unix, target_os = "linux"))]
+    if capsule() {
+        let r = ring.clone();
+        thread::Builder::new()
+            .name("raw-mic-capsule".into())
+            .spawn(move || loop {
+                if let Err(e) = serve_capsule_raw_mic(&r) {
+                    log::info!("сырой микрофон капсулы: {e} — повтор через 3 с");
+                }
+                thread::sleep(Duration::from_secs(3));
+            })
+            .ok();
+        return ring;
+    }
     #[cfg(unix)]
     {
         let r = ring.clone();

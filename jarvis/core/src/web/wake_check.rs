@@ -290,7 +290,15 @@ pub async fn probe(State(app): State<App>, Json(input): Json<ProbeInput>) -> Res
     attempts.push(attempt);
     let sensitivity = app.store.wake_sensitivity();
     let gain_db = app.store.mic_gain_db();
-    let gain_cap = if app.store.with(|s| s.standalone_no_alice) { NO_ALICE_GAIN_CAP } else { MIC_GAIN_DB.1 };
+    let gain_cap = if crate::audio::capsule() {
+        // Капсула: усиление клиппирует AGC-фронтенд стока (single_plugin), оно всегда 0
+        // (clamp_capsule_mic) — мастер не должен советовать «прибавить усиление».
+        0
+    } else if app.store.with(|s| s.standalone_no_alice) {
+        NO_ALICE_GAIN_CAP
+    } else {
+        MIC_GAIN_DB.1
+    };
     log::info!(
         "слово активации: проверка слуха — уверенность {:.2}, голос {:.0} дБ, пик {:.0} дБ",
         attempt.peak, attempt.level_dbfs, attempt.peak_dbfs

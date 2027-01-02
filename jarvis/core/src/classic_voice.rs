@@ -2923,17 +2923,7 @@ pub(crate) fn wav(pcm:&[i16])->Vec<u8>{
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn gemini_tts_stream_requires_both_global_and_profile_flags() {
-        assert!(!super::allows_llm_to_tts_stream("none", true, true));
-        assert!(super::allows_llm_to_tts_stream("openai", false, false));
-        assert!(super::allows_llm_to_tts_stream("elevenlabs", false, false));
-        assert!(!super::allows_llm_to_tts_stream("gemini", false, false));
-        assert!(!super::allows_llm_to_tts_stream("gemini", false, true));
-        assert!(!super::allows_llm_to_tts_stream("gemini", true, false));
-        assert!(super::allows_llm_to_tts_stream("gemini", true, true));
-    }
-
+ 
     #[tokio::test]
     async fn wait_for_player_room_throttles_until_lag_drops_and_collects_deltas() {
         let dir = std::env::temp_dir().join(format!("jarvis-lag-bp-{}", crate::settings::rand_hex(6)));

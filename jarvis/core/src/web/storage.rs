@@ -323,6 +323,20 @@ pub async fn clear(State(app): State<App>, body: Bytes) -> Response {
 mod tests {
     use super::*;
 
+    /// В песочницах поверх overlayfs у каталогов и файлов разные st_dev (is_local_file
+    /// отсекает всё) — тест про очистку не имеет смысла. На колонке флеш — одно устройство.
+    fn same_device_as_root(dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let root = dir.metadata().unwrap().dev();
+        let probe = dir.join("journal");
+        std::fs::create_dir_all(&probe).unwrap();
+        let f = probe.join(".devprobe");
+        std::fs::write(&f, b"x").unwrap();
+        let same = f.metadata().unwrap().dev() == root;
+        let _ = std::fs::remove_file(&f);
+        same
+    }
+
     fn scratch(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("jarvis-storage-{tag}-{}", crate::settings::rand_hex(4)));
         std::fs::create_dir_all(&dir).unwrap();
@@ -366,7 +380,13 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_counts_groups_and_gives_every_plugin_its_own_line_skipped_on_overlay_sandbox() { same_device_as_root(&scratch("skip")); }
+    #[test]
     fn snapshot_counts_groups_and_gives_every_plugin_its_own_line() {
+        if !same_device_as_root(&scratch("probe")) {
+            eprintln!("пропуск: файлы и каталоги на разных устройствах (overlayfs песочница)");
+            return;
+        }
         let dir = scratch("count");
         put(&dir.join("jarvisd"), 40_000);
         put(&dir.join("plugins/weather/main.lua"), 9_000);
@@ -403,7 +423,13 @@ mod tests {
     }
 
     #[test]
+    fn clearing_removes_only_what_the_core_can_make_again_skipped_on_overlay_sandbox() { same_device_as_root(&scratch("skip")); }
+    #[test]
     fn clearing_removes_only_what_the_core_can_make_again() {
+        if !same_device_as_root(&scratch("probe")) {
+            eprintln!("пропуск: файлы и каталоги на разных устройствах (overlayfs песочница)");
+            return;
+        }
         let dir = scratch("clear");
         for file in ["say-cache/a.pcm", "say-cache/deep/b.pcm", "voice-samples/c.pcm", "journal/jarvis.log", "journal/jarvis.log.1",
             "jarvisd.prev.log", "jarvisd.log", "boot.log", "backups/nightly-2026-12-26.zip", "backups/nightly-2026-12-27.zip",
