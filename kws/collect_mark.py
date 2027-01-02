@@ -21,11 +21,11 @@ import numpy as np
 
 SR = 16000
 FRAME = 480                          # 30 мс
-TONE_LO, TONE_HI = 560, 960          # полоса писка (660/880 Гц)
-# Писк в записи часто клиппирован (динамик в упор к микрофону): гармоники
-# расплёскивают спектр, тон-доля падает до ~0.34. Порог 0.2 отбирает писк
-# (речь редко держит чистый тон так долго), громкость 0.06 — отсекает шёпот.
-BEEP_RMS, BEEP_TONE = 0.06, 0.15
+TONE_LO, TONE_HI = 560, 960          # полоса писка (660/880 Гц) — не используется, см. find_beep_near
+# Писк ищется по громкости: тон-доля клиппированного писка плывёт. Порог 0.07 —
+# под уменьшенный писк (rms ~0.10-0.15), пауза между двумя тонами писка (до 90 мс)
+# не должна рвать его на части. Речь обычно тише и начинается позже.
+BEEP_RMS, BEEP_PEAK = 0.07, 0.10
 SPEAK_FROM, SPEAK_TO = 0.1, 3.2      # окно поиска речи после конца писка, с
 
 
@@ -43,32 +43,39 @@ def frames_rms(x):
     return np.sqrt((x[: n * FRAME].reshape(n, FRAME) ** 2).mean(1))
 
 
-def find_beeps(x):
-    """Моменты писков в записи (по чистому тону в полосе 560–960 Гц)."""
-    rms = frames_rms(x)
-    n = len(rms)
-    spec = np.abs(np.fft.rfft(x[: n * FRAME].reshape(n, FRAME) * np.hanning(FRAME), axis=1))
-    freqs = np.fft.rfftfreq(FRAME, 1 / SR)
-    band = (freqs >= TONE_LO) & (freqs <= TONE_HI)
-    tone_share = spec[:, band].max(1) / (spec.sum(1) + 1e-9)
-    is_beep = (rms > BEEP_RMS) & (tone_share > BEEP_TONE)
-    groups = []  # [start_frame, end_frame)
-    for i, v in enumerate(is_beep):
-        if v and (not groups or i - groups[-1][1] > 4):  # пауза между тонами до 120 мс
-            groups.append([i, i + 1])
-        elif v:
-            groups[-1][1] = i + 1
-    # реверберация расщепляет один писк на группы — сливаем всё в пределах 0.6 с
-    merged = []
-    for g in groups:
-        if merged and g[0] - merged[-1][1] < int(0.6 * SR / FRAME):
-            merged[-1][1] = max(merged[-1][1], g[1])
-        else:
-            merged.append(g)
-    groups = merged
-    # валидный писк: 0.09–0.6 с длиной (два тона по 0.15 с + допуск)
-    return [(g[0] * FRAME, g[1] * FRAME) for g in groups
-            if 0.09 <= (g[1] - g[0]) * FRAME / SR <= 0.6 and (g[1] - g[0]) >= 3]
+def find_beep_near(rms, t, tol_before=1.0, tol_after=2.5):
+    """Писк рядом с журнальным временем t (adb-задержка до ~1.5 с).
+
+    Ищем по громкости: первый всплеск кадров > BEEP_RMS в окне
+    [t-tol_before, t+tol_after], сгруппированный с допуском паузы 90 мс
+    (пауза между двумя тонами писка). Валидный писк: охват 0.15–0.7 с,
+    пик > BEEP_PEAK. Возвращает (start_sample, end_sample) или None.
+    """
+    a = max(0, int((t - tol_before) * SR) // FRAME)
+    b = min(len(rms), int((t + tol_after) * SR) // FRAME)
+    gap = 0
+    start = None
+    last = None
+    peak = 0.0
+    for i in range(a, b):
+        if rms[i] > BEEP_RMS:
+            if start is None:
+                start, peak = i, 0.0
+            last = i
+            gap = 0
+            peak = max(peak, rms[i])
+        elif start is not None:
+            gap += 1
+            if gap > 3:  # пауза > 90 мс — группа закончилась
+                span = (last - start + 1) * 0.03
+                if 0.15 <= span <= 0.7 and peak > BEEP_PEAK:
+                    return (start * FRAME, (last + 1) * FRAME)
+                start = None
+    if start is not None:
+        span = (last - start + 1) * 0.03
+        if 0.15 <= span <= 0.7 and peak > BEEP_PEAK:
+            return (start * FRAME, (last + 1) * FRAME)
+    return None
 
 
 def onset(x, rms, floor, from_s, to_s):
@@ -88,7 +95,7 @@ def main():
     ap.add_argument("--ds", default="dataset")
     ap.add_argument("--offset", type=float, default=0.2, help="t = onset + offset (с)")
     a = ap.parse_args()
-    marked = missed = no_beep = 0
+    marked = missed = 0
     for times_path in sorted(glob.glob(os.path.join(a.ds, "raw", "*.times"))):
         meta_path = times_path[:-6] + ".meta"
         # meta: <слаг фразы> <слаг спикера> <режим> <номер блока> <путь wav>
@@ -101,25 +108,14 @@ def main():
         rms = frames_rms(x)
         floor = float(np.percentile(rms, 20)) + 1e-4
         logged = [float(l.split()[0]) for l in open(times_path, encoding="utf-8") if l.strip()]
-        beeps = find_beeps(x)
-        if not beeps:
-            no_beep += 1
-            print(f"!! {wav_rel}: писков не найдено — блок пропущен")
-            continue
-        # паринг строго по порядку: i-я реплика из журнала = i-й найденный писк.
-        # Расхождение > 3.5 с (задержка adb + наш пропуск) — фраза пропущена,
-        # а не притянута к чужому пику (иначе мусорные события).
         events = []
         for i, t in enumerate(logged):
-            if i >= len(beeps):
+            beep = find_beep_near(rms, t)
+            if beep is None:
                 missed += 1
-                print(f"  !! {wav_rel}: писк для реплики {i+1} не найден — фраза пропущена")
+                print(f"  !! {wav_rel}: писк реплики {i+1} не найден — фраза пропущена")
                 continue
-            b0, b1 = beeps[i]
-            if abs(b0 / SR - t) > 3.5:
-                missed += 1
-                print(f"  !! {wav_rel}: писк {i+1} далеко от журнала ({b0/SR:.1f} vs {t}) — пропущена")
-                continue
+            b0, b1 = beep
             t0 = onset(x, rms, floor, b1 / SR + SPEAK_FROM, b0 / SR + SPEAK_TO)
             if t0 is None:
                 missed += 1
@@ -128,8 +124,8 @@ def main():
             marked += 1
         json.dump({"kind": slug, "events": events},
                   open(wav_path[:-4] + ".json", "w", encoding="utf-8"), ensure_ascii=False)
-        print(f"{wav_rel}: писков {len(beeps)} (журнал {len(logged)}), фраз размечено {len(events)}")
-    print(f"размечено фраз: {marked}, пропущено (речь не найдена): {missed}, блоков без писка: {no_beep}")
+        print(f"{wav_rel}: журнал {len(logged)}, фраз размечено {len(events)}")
+    print(f"размечено фраз: {marked}, пропущено: {missed}")
     if marked == 0:
         raise SystemExit("не размечено ни одной фразы — проверь записи/подсказки")
 
