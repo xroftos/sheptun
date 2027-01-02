@@ -21,7 +21,6 @@
   ];
 
   const languages = [["ru", "Русский"], ["en", "English"], ["uk", "Українська"], ["kk", "Қазақша"], ["", "Определять самому"]];
-  let state = $state.raw(S);
   // Капсула: у Маруси нет локального канала команд — «передавать ей» нечего, опции скрыты.
   const isCapsule = $derived(state.speaker?.model_id === "capsule");
   const services = $derived(
@@ -104,6 +103,9 @@
   const pending = new SvelteSet();
   let writes = Promise.resolve();
   let rangesInEdit = $state({});
+  // Здесь, а не в <script module>: модульный код выполняется при импорте,
+  // до reload() в App, и фиксировал бы S = null навсегда (краш /speaker).
+  let state = $state.raw(S);
   let settings = $derived(state.settings);
   let word = $derived(settings.wake_word || "Джарвис");
   let timezone = $derived(settings.timezone || "UTC");
