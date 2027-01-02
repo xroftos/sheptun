@@ -91,6 +91,8 @@ pub struct Tools {
     pub memory: Option<Arc<crate::memory::Memory>>,
     /// Локальные таймеры, будильники и напоминания.
     pub timers: Option<Arc<crate::timers::Timers>>,
+    /// Инструменты внешних серверов MCP.
+    pub mcp: Option<Arc<crate::mcp::Mcp>>,
     /// Поставить текущую играющую песню стандартной мелодией будильника.
     pub set_default_alarm_music: Option<Arc<dyn Fn() -> crate::plugins::BoxFut<String> + Send + Sync>>,
     /// Общий пул ключей/лимитов Gemini (устанавливается при создании Engine).
@@ -381,6 +383,7 @@ impl Tools {
             on_profile_switch: None,
             memory: None,
             timers: None,
+            mcp: None,
             set_default_alarm_music: None,
             gemini_pool: Arc::default(),
             session_ctx: Arc::default(),
@@ -1038,6 +1041,7 @@ impl Tools {
             defs.push(def("not_for_me"));
         }
         defs.extend(self.host.tools_except(skip_plugin));
+        defs.extend(self.mcp.iter().flat_map(|mcp| mcp.definitions()));
         if self.has_token() && self.use_ch("yandex") && self.has_catalog().await {
             defs.push(def("smart_home"));
         }
@@ -1128,6 +1132,9 @@ impl Tools {
             }
         }
         let a: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+        if let Some(mcp) = &self.mcp && let Some(reply) = mcp.call(name, &a).await {
+            return reply;
+        }
         if name == "get_battery_status" && crate::hardware::has_battery() {
             return tokio::task::spawn_blocking(crate::hardware::battery_status).await
                 .unwrap_or_else(|_| "Не удалось узнать заряд аккумулятора.".into());
