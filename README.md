@@ -181,6 +181,9 @@ adb shell 'tail -f /tmp/jarvisd/jarvisd.log'
 
 </div>
 
+## Соц. сети
+tg <https://t.me/sheptun_capula>
+
 ## Благодарности
 
 Шептун стоит на плечах двух проектов, которым — огромное спасибо:
